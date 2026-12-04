@@ -64,3 +64,24 @@ class AnswerOption(models.Model):
     def __str__(self):
         return self.label
 
+#добавляем сохранение оветов
+
+class Submission(models.Model):
+    questionnaire = models.ForeignKey( #связывает прохождение с анкетой
+        Questionnaire,
+        on_delete=models.PROTECT, #запрещает удалять опрос пока есть прохождения
+    )
+    submitted_at = models.DateTimeField(auto_now_add=True) #автоматически запишет дату и времч
+    score = models.FloatField() #хранит рассчитанный балл
+
+#выбор варианта
+class SubmissionAnswer(models.Model):
+    submission = models.ForeignKey( #связывает ответ с прохождением
+        Submission,
+        on_delete=models.CASCADE,
+        related_name="answers", #имя для обратной связи
+    )
+    option = models.ForeignKey(
+        AnswerOption,
+        on_delete=models.PROTECT,
+    )
