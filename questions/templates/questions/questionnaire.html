@@ -1,0 +1,35 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>LupusQoL</title>
+</head>
+<body>
+    <main>
+        <h1>LupusQoL</h1>
+        <p>Ответьте на вопросы о том, как часто это происходило за последние четыре недели. Выберите один вариант в каждом вопросе.</p>
+
+        {% for question in questions %}
+            <fieldset>
+                <legend>{{ question.number }}. {{ question.text }}</legend>
+
+                {% for option in question.options.all %}
+                    <div>
+                        <label>
+                            <input
+                                type="radio"
+                                name="question_{{ question.pk }}"
+                                value="{{ option.pk }}"
+                            >
+                            {{ option.label }}
+                        </label>
+                    </div>
+                {% endfor %}
+            </fieldset>
+        {% empty %}
+            <p>Вопросы для этой версии анкеты пока не найдены.</p>
+        {% endfor %}
+    </main>
+</body>
+</html>
