@@ -18,8 +18,10 @@ from django.contrib import admin
 from django.urls import path
 
 from questions.views import questionnaire_page
+from questions.views import questionnaire_page, questionnaire_sent
 
 urlpatterns = [
     path('admin/', admin.site.urls),
     path("anketa/", questionnaire_page, name="questionnaire"),
+    path("anketa/sent/", questionnaire_sent, name="questionnaire_sent"),
 ]
