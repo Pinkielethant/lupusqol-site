@@ -1,10 +1,12 @@
 from django.test import SimpleTestCase, TestCase
 
-from .models import AnswerOption, Question, Questionnaire, Scale, Submission, SubmissionAnswer
+from .models import AnswerOption, Question, Questionnaire, Scale, Submission, SubmissionAnswer, DoctorLink
 from .scoring import calculate_score
 
 from django.contrib.auth import get_user_model #возвращает активную модель пользователя проекта
 from django.contrib.auth.models import Group
+
+from uuid import uuid4 #создает случайный идентификатор
 
 class ScoringTests(SimpleTestCase):
     def test_control_example(self):
@@ -141,3 +143,157 @@ class DoctorLoginTests(TestCase):
         response = self.client.get("/doctor/")
 
         self.assertEqual(response.status_code, 403)
+
+#тесты для сслыки
+
+class DoctorLinkTests(TestCase):
+    def test_guest_can_open_doctor_questionnaire(self): #пациент октрывает анкету по ссылке, у пациента не акка
+        #данные для страницы -->
+        questionnaire = Questionnaire.objects.create(
+            title="LupusQoL",
+            version="prototype-1",
+        )
+        scale = Scale.objects.create(
+            questionnaire=questionnaire,
+            name="Физическое здоровье",
+        )
+        question = Question.objects.create(
+            scale=scale,
+            number=1,
+            text="Тестовый вопрос для ссылки врача",
+        )
+        AnswerOption.objects.create(
+            question=question,
+            label="Никогда",
+            score=4,
+        )
+        #<-- данные для страницы для проверки правильной анкеты достаточно одного вопроса
+        
+        #собираем адрес и его открываем
+        doctor = get_user_model().objects.create_user(username="link_doctor") #создаем учетную запись прикрепленную к доктору
+        doctors = Group.objects.create(name="Doctors")
+        doctor.groups.add(doctors)
+
+        link = DoctorLink.objects.create( #связывает доктора и анкету
+            doctor=doctor,
+            questionnaire=questionnaire,
+        )
+        response = self.client.get(f"/anketa/doctor/{link.token}/")
+        self.assertContains(response, question.text) #проверяем ответ джанго нужен 200
+    #проверка если ссылка не сохранилась в базе
+    def test_unknown_doctor_link_returns_404(self):
+        token = uuid4()
+        response = self.client.get(f"/anketa/doctor/{token}/")
+
+        self.assertEqual(response.status_code, 404) #доожен вернуться 404 тк страницы не должно быть
+
+    #тесты на сохранение варчу
+    def test_guest_submission_is_assigned_to_link_doctor(self):
+        #создание
+        questionnaire = Questionnaire.objects.create(
+            title="LupusQoL",
+            version="prototype-1",
+        )
+        scale = Scale.objects.create(
+            questionnaire=questionnaire,
+            name="Физическое здоровье",
+        )
+        question = Question.objects.create(
+            scale=scale,
+            number=1,
+            text="Тестовый вопрос для отправки по ссылке",
+        )
+        option = AnswerOption.objects.create(
+            question=question,
+            label="Никогда",
+            score=4,
+        )
+
+        #создаем врача и сохраняем ссылку
+        doctor = get_user_model().objects.create_user(username="link_doctor")
+        doctors = Group.objects.create(name="Doctors")
+        doctor.groups.add(doctors)
+
+        link = DoctorLink.objects.create(
+            doctor=doctor,
+            questionnaire=questionnaire,
+        )
+
+        #имитируем отправление
+        response = self.client.post(
+            f"/anketa/doctor/{link.token}/",
+            data={f"question_{question.pk}": str(option.pk)},
+        )
+
+        #проверяем ответ сайта
+        self.assertRedirects(response, "/anketa/sent/")
+
+        submission = Submission.objects.get()
+        self.assertEqual(submission.doctor_id, doctor.pk)
+        self.assertEqual(submission.questionnaire_id, questionnaire.pk)
+        self.assertEqual(submission.answers.get().option_id, option.pk)
+
+    def test_dashboard_lists_only_current_doctor_submissions(self):
+        doctors = Group.objects.create(name="Doctors")
+        user_model = get_user_model()
+
+        first_doctor = user_model.objects.create_user(username="first_doctor")
+        second_doctor = user_model.objects.create_user(username="second_doctor")
+        first_doctor.groups.add(doctors)
+        second_doctor.groups.add(doctors)
+
+        questionnaire = Questionnaire.objects.create(
+            title="LupusQoL",
+            version="prototype-1",
+        )
+        own_submission = Submission.objects.create(
+            questionnaire=questionnaire,
+            doctor=first_doctor,
+            score=75,
+        )
+        Submission.objects.create(
+            questionnaire=questionnaire,
+            doctor=second_doctor,
+            score=25,
+        )
+        Submission.objects.create(
+            questionnaire=questionnaire,
+            score=50,
+        )
+
+        self.client.force_login(first_doctor)
+        response = self.client.get("/doctor/")
+
+        self.assertEqual(response.status_code, 200)
+        self.assertQuerySetEqual(response.context["submissions"], [own_submission])
+        self.assertContains(response, "75")
+
+    def test_dashboard_shows_same_questionnaire_link_after_login_again(self):
+        doctors = Group.objects.create(name="Doctors")
+        doctor = get_user_model().objects.create_user(username="link_owner")
+        doctor.groups.add(doctors)
+
+        questionnaire = Questionnaire.objects.create(
+            title="LupusQoL",
+            version="prototype-1",
+        )
+
+        self.client.force_login(doctor)
+        first_response = self.client.get("/doctor/")
+
+        links = DoctorLink.objects.filter(
+            doctor=doctor,
+            questionnaire=questionnaire,
+        )
+        self.assertEqual(links.count(), 1)
+
+        link = links.get()
+        patient_url = f"/anketa/doctor/{link.token}/"
+        self.assertContains(first_response, patient_url)
+
+        self.client.logout()
+        self.client.force_login(doctor)
+        second_response = self.client.get("/doctor/")
+
+        self.assertContains(second_response, patient_url)
+        self.assertEqual(links.count(), 1)
