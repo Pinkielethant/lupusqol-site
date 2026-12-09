@@ -3,6 +3,8 @@ from django.test import SimpleTestCase, TestCase
 from .models import AnswerOption, Question, Questionnaire, Scale, Submission, SubmissionAnswer
 from .scoring import calculate_score
 
+from django.contrib.auth import get_user_model #возвращает активную модель пользователя проекта
+from django.contrib.auth.models import Group
 
 class ScoringTests(SimpleTestCase):
     def test_control_example(self):
@@ -88,3 +90,54 @@ class SubmissionTests(TestCase):
         self.assertContains(response, "Выберите вариант ответа на вопрос № 3.")
         self.assertEqual(Submission.objects.count(), 0)
         self.assertEqual(SubmissionAnswer.objects.count(), 0)
+
+#тесты на логин
+
+class DoctorLoginTests(TestCase):
+    #TestCase базовый класс Django. Благодаря наследованию внутри тестов доступны self.client, self.assertRedirects() и self.assertContains()
+    def test_guest_is_redirected_to_login(self):
+        response = self.client.get("/doctor/") #иммитирует открытые кабинета через гостя
+
+        self.assertRedirects( #проверяет что ответ имеет ответ 302
+            response,
+            "/doctor/login/?next=/doctor/",
+            fetch_redirect_response=False, #чтобы не делал второй запрос к странце
+        )
+    #тест для авторизованного
+    def test_user_can_log_in_and_open_dashboard(self): 
+        #создаем учетную запись
+        user_model = get_user_model() #возвращает класс модели пользователя
+        doctor = user_model.objects.create_user( #создаем конкретную учетную запись в тестовой базе, сохраняет хэш пороля чтобы джанго проверил
+            username="test_doctor",
+            password="TestPassword123!",
+        )
+
+        doctors = Group.objects.create(name="Doctors") #авторизованного пользвателя в группу врачей
+        doctor.groups.add(doctors)
+
+
+        #отправляем форму входа
+        response = self.client.post( # post имитирует нажатие войти
+            "/doctor/login/",
+            data={
+                "username": "test_doctor",
+                "password": "TestPassword123!",
+                "next": "/doctor/",
+            },
+        )
+
+        self.assertRedirects(response, "/doctor/")
+
+        #проверяем содержимое кабинета 
+        dashboard = self.client.get("/doctor/") #открывает страницу сохраняя данные между сессиями
+        self.assertContains(dashboard, "Кабинет врача") #проверяет что вошел со статусом 200
+
+    #тест на право доступа    
+    def test_user_without_doctor_role_cannot_open_dashboard(self):
+        user_model = get_user_model()
+        user = user_model.objects.create_user(username="regular_user")
+
+        self.client.force_login(user) #создает сеанс входа для тестового клиента, чтобы проверить именно права после входа, у пользователя нет гурппы докторс
+        response = self.client.get("/doctor/")
+
+        self.assertEqual(response.status_code, 403)

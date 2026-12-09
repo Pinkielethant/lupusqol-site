@@ -4,6 +4,9 @@ from django.shortcuts import redirect, render
 from .models import Question, Submission, SubmissionAnswer
 from .scoring import calculate_score
 
+from django.contrib.auth.decorators import login_required #импортируем встроенный декоратор
+from django.core.exceptions import PermissionDenied
+
 #загружем вопросы и варианты
 def questionnaire_page(request):
     questions = Question.objects.filter(
@@ -65,3 +68,13 @@ def questionnaire_page(request):
 
 def questionnaire_sent(request):
     return render(request, "questions/questionnaire_sent.html")
+
+
+#для авторизации, проверяет вошел ли пользователь в систему и есть ли у него права на доктора
+#три сценария гость → 302, вошедший без группы → 403, врач → 200.
+@login_required(login_url="doctor_login") #декоратор который оборачивает функцию и выполняет проверку до запуска тела
+def doctor_dashboard(request):
+    if not request.user.groups.filter(name="Doctors").exists(): #проверяет группу
+        raise PermissionDenied
+
+    return render(request, "questions/doctor_dashboard.html")

@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <title>Вход в кабинет врача</title>
+</head>
+<body>
+    <h1>Вход в кабинет врача</h1>
+
+    <form method="post">
+        {% csrf_token %}
+        {{ form.as_p }} 
+        <!-- выводит поля логина и пароля -->
+        <input type="hidden" name="next" value="{{ next }}"> 
+        <!-- сохраняет адреса на которые нужно вернуться после входа-->
+        <button type="submit">Войти</button>
+    </form>
+</body>
+</html>
