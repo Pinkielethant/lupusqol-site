@@ -6,5 +6,25 @@
 </head>
 <body>
     <h1>Кабинет врача</h1>
+
+{% if patient_url %}
+    <p>
+        <a href="{{ patient_url }}">Ссылка на анкету для пациента</a>
+    </p>
+    <img src="{{ qr_image }}" alt="QR-код для открытия анкеты LupusQoL">
+{% endif %}
+    <h2>Заполненные анкеты</h2>
+
+<ul>
+    {% for submission in submissions %}
+        <li>
+            {{ submission.questionnaire.title }}
+            · {{ submission.submitted_at|date:"d.m.Y H:i" }}
+            · {{ submission.score|floatformat:"-2" }} из 100
+        </li>
+    {% empty %}
+        <li>Заполненных анкет пока нет.</li>
+    {% endfor %}
+</ul>
 </body>
 </html>

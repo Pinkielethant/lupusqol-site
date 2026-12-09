@@ -1,11 +1,19 @@
 from django.db import transaction
-from django.shortcuts import redirect, render
+from django.shortcuts import redirect, render, get_object_or_404
 
-from .models import Question, Submission, SubmissionAnswer
+from .models import Question, Submission, SubmissionAnswer, DoctorLink, Questionnaire
 from .scoring import calculate_score
 
 from django.contrib.auth.decorators import login_required #импортируем встроенный декоратор
 from django.core.exceptions import PermissionDenied
+
+from django.views.decorators.http import require_http_methods
+
+from base64 import b64encode
+from io import BytesIO
+
+import qrcode
+from django.urls import reverse
 
 #загружем вопросы и варианты
 def questionnaire_page(request):
@@ -14,6 +22,11 @@ def questionnaire_page(request):
         scale__questionnaire__version="prototype-1",
         scale__name="Физическое здоровье",
     ).prefetch_related("options") #получает варианты к вопросам
+
+    return handle_questionnaire(request, questions)
+
+
+def handle_questionnaire(request, questions, doctor=None):
 
     score = None
     error = None
@@ -44,9 +57,10 @@ def questionnaire_page(request):
             questionnaire = questions[0].scale.questionnaire
 
             with transaction.atomic(): #объединяет записи в одну транзакцию чтобы неполные не добавились
-                submission = Submission.objects.create( #создает запись о прохождении как create
+                submission = Submission.objects.create(
                     questionnaire=questionnaire,
                     score=score,
+                    doctor=doctor,
                 )
 
                 for option in selected_options:
@@ -77,4 +91,56 @@ def doctor_dashboard(request):
     if not request.user.groups.filter(name="Doctors").exists(): #проверяет группу
         raise PermissionDenied
 
-    return render(request, "questions/doctor_dashboard.html")
+    questionnaire = Questionnaire.objects.filter(
+        title="LupusQoL",
+        version="prototype-1",
+    ).first()
+
+    doctor_link = None
+    patient_url = None
+    qr_image = None
+
+    if questionnaire is not None:
+        doctor_link, created = DoctorLink.objects.get_or_create(
+            doctor=request.user,
+            questionnaire=questionnaire,
+        )
+
+        patient_path = reverse(
+            "doctor_questionnaire",
+            kwargs={"token": doctor_link.token},
+        )
+        patient_url = request.build_absolute_uri(patient_path)
+
+        image = qrcode.make(patient_url)
+        with BytesIO() as buffer:
+            image.save(buffer, format="PNG")
+            encoded_image = b64encode(buffer.getvalue()).decode("ascii")
+
+        qr_image = f"data:image/png;base64,{encoded_image}"
+
+    submissions = Submission.objects.filter(
+        doctor=request.user,
+    ).select_related("questionnaire").order_by("-submitted_at", "-pk")
+
+    return render(
+        request,
+        "questions/doctor_dashboard.html",
+        {
+            "submissions": submissions,
+            "doctor_link": doctor_link,
+            "patient_url": patient_url,
+            "qr_image": qr_image,
+        },
+    )
+
+#открывает анкету по персональной ссылке
+@require_http_methods(["GET", "POST"])
+def doctor_questionnaire(request, token):
+    link = get_object_or_404(DoctorLink, token=token)
+    questions = Question.objects.filter(
+        scale__questionnaire=link.questionnaire,
+        scale__name="Физическое здоровье",
+    ).prefetch_related("options")
+
+    return handle_questionnaire(request, questions, doctor=link.doctor)

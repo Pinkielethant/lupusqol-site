@@ -21,7 +21,7 @@ from questions.views import questionnaire_page
 from questions.views import questionnaire_page, questionnaire_sent
 
 from django.contrib.auth.views import LoginView
-from questions.views import doctor_dashboard
+from questions.views import doctor_dashboard, doctor_questionnaire
 
 urlpatterns = [
     path('admin/', admin.site.urls),
@@ -37,4 +37,9 @@ urlpatterns = [
         ),
         name="doctor_login",
     ),
+    path(
+    "anketa/doctor/<uuid:token>/",
+    doctor_questionnaire,
+    name="doctor_questionnaire",
+),
 ]
