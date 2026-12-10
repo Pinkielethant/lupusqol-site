@@ -12,17 +12,23 @@ from .services import save_submission
 
 from .decorators import doctor_required
 
+
+#загружем вопросы и варианты в правильной версии
+def get_current_lupusqol():
+    questionnaires = Questionnaire.objects.filter(title="LupusQoL")
+
+    questionnaire = questionnaires.filter(version="full-1").first()
+    if questionnaire is not None:
+        return questionnaire
+
+    return questionnaires.filter(version="prototype-1").first()
+
 #загружем вопросы и варианты
 def questionnaire_page(request):
-    questionnaire = Questionnaire.objects.filter(
-        title="LupusQoL",
-        version="prototype-1",
-    ).first()
-
+    questionnaire = get_current_lupusqol()
     questions = Question.objects.filter(
         scale__questionnaire=questionnaire,
-        scale__name="Физическое здоровье",
-    ).prefetch_related("options")
+    ).order_by("number", "pk").prefetch_related("options")
 
     return handle_questionnaire(request, questionnaire, questions)
 
@@ -74,10 +80,7 @@ def questionnaire_sent(request):
 #три сценария гость → 302, вошедший без группы → 403, врач → 200.
 @doctor_required #декоратор который оборачивает функцию и выполняет проверку до запуска тела
 def doctor_dashboard(request):
-    questionnaire = Questionnaire.objects.filter(
-        title="LupusQoL",
-        version="prototype-1",
-    ).first()
+    questionnaire = get_current_lupusqol()
 
     doctor_link = None
     patient_url = None
@@ -117,8 +120,7 @@ def doctor_questionnaire(request, token):
     link = get_object_or_404(DoctorLink, token=token)
     questions = Question.objects.filter(
         scale__questionnaire=link.questionnaire,
-        scale__name="Физическое здоровье",
-    ).prefetch_related("options")
+    ).order_by("number", "pk").prefetch_related("options")
 
     return handle_questionnaire(
         request,
@@ -134,13 +136,21 @@ def submission_detail(request, submission_id):
         pk=submission_id,
         doctor=request.user,
     )
-
+    #запросы
     answers = submission.answers.select_related("option__question").order_by(
         "option__question__number"
+    )
+
+    scale_results = submission.scale_results.select_related("scale").order_by(
+        "scale_id"
     )
 
     return render(
         request,
         "questions/submission_detail.html",
-        {"submission": submission, "answers": answers},
+        {
+            "submission": submission,
+            "answers": answers,
+            "scale_results": scale_results,
+        },
     )

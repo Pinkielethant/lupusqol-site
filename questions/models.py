@@ -60,7 +60,9 @@ class AnswerOption(models.Model):
     )
     label = models.CharField(max_length=100)
     score = models.PositiveSmallIntegerField(
-        validators=[MaxValueValidator(4)], #проверяет верхнюю границу валидности
+        validators=[MaxValueValidator(4)],
+        null=True,
+        blank=True,
     )
 
     class Meta:
@@ -77,7 +79,7 @@ class Submission(models.Model):
         on_delete=models.PROTECT, #запрещает удалять опрос пока есть прохождения
     )
     submitted_at = models.DateTimeField(auto_now_add=True) #автоматически запишет дату и времч
-    score = models.FloatField() #хранит рассчитанный балл
+    score = models.FloatField(null=True, blank=True)
     doctor = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.PROTECT,
@@ -116,5 +118,25 @@ class DoctorLink(models.Model):
             models.UniqueConstraint(
                 fields=["doctor", "questionnaire"],
                 name="unique_doctor_questionnaire_link",
+            ),
+        ]
+#результаты разбиты по шклам
+class SubmissionScaleResult(models.Model):
+    submission = models.ForeignKey(
+        Submission,
+        on_delete=models.CASCADE,
+        related_name="scale_results",
+    )
+    scale = models.ForeignKey(
+        Scale,
+        on_delete=models.PROTECT,
+    )
+    score = models.FloatField(null=True, blank=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["submission", "scale"],
+                name="unique_submission_scale_result",
             ),
         ]
