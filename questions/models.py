@@ -86,6 +86,13 @@ class Submission(models.Model):
         null=True,
         blank=True,
     )
+    #чтобы если две вкладки только одна анкета
+    submission_token = models.UUIDField(
+        unique=True,
+        null=True,
+        blank=True,
+        editable=False,
+    )
 
 #выбор варианта
 class SubmissionAnswer(models.Model):

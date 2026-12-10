@@ -6,7 +6,7 @@ from .scoring import calculate_score
 from .models import Submission, SubmissionAnswer, SubmissionScaleResult
 
 
-def save_submission(questionnaire, selected_options, doctor=None):
+def save_submission(questionnaire, selected_options, doctor=None, submission_token=None):
     scores_by_scale = {}
 
     for option in selected_options:
@@ -34,12 +34,26 @@ def save_submission(questionnaire, selected_options, doctor=None):
         if scale.name == "Физическое здоровье":
             legacy_score = score
             break
+    
     with transaction.atomic():
-        submission = Submission.objects.create(
-            questionnaire=questionnaire,
-            score=legacy_score,
-            doctor=doctor,
-        )
+        if submission_token is None:
+            submission = Submission.objects.create(
+                questionnaire=questionnaire,
+                score=legacy_score,
+                doctor=doctor,
+            )
+        else:
+            submission, created = Submission.objects.get_or_create(
+                submission_token=submission_token,
+                defaults={
+                    "questionnaire": questionnaire,
+                    "score": legacy_score,
+                    "doctor": doctor,
+                },
+            )
+
+            if not created:
+                return submission
 
         for option in selected_options:
             SubmissionAnswer.objects.create(

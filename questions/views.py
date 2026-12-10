@@ -12,6 +12,10 @@ from .services import save_submission
 
 from .decorators import doctor_required
 
+from uuid import UUID, uuid4
+
+from django.http import HttpResponseBadRequest
+
 
 #загружем вопросы и варианты в правильной версии
 def get_current_lupusqol():
@@ -37,8 +41,18 @@ def handle_questionnaire(request, questionnaire, questions, doctor=None):
     score = None
     error = None
 
-    if request.method == "POST": #при нажатии отправить браузер отправляет ПОСТ
+    submission_token = uuid4()
 
+    if request.method == "POST": #при нажатии отправить браузер отправляет ПОСТ
+        raw_token = request.POST.get("submission_token")
+        submission_token = None
+
+        if raw_token:
+            try:
+                submission_token = UUID(raw_token)
+            except ValueError:
+                return HttpResponseBadRequest("Некорректный идентификатор отправки.")
+        
         selected_options = [] #выбранные объекты
 
         for question in questions: #проверяем каждый ответ
@@ -59,7 +73,12 @@ def handle_questionnaire(request, questionnaire, questions, doctor=None):
             selected_options.append(selected_option)
 
         if error is None and selected_options:
-            save_submission(questionnaire, selected_options, doctor=doctor)
+            save_submission(
+                questionnaire,
+                selected_options,
+                doctor=doctor,
+                submission_token=submission_token,
+            )
             return redirect("questionnaire_sent")
 
     return render( #возвращаем страницу браузеру
@@ -69,6 +88,7 @@ def handle_questionnaire(request, questionnaire, questions, doctor=None):
             "questions": questions,
             "score": score,
             "error": error,
+            "submission_token": submission_token or uuid4(),
         },
     )
 
