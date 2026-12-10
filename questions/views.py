@@ -1,38 +1,38 @@
-from django.db import transaction
+
 from django.shortcuts import redirect, render, get_object_or_404
 
-from .models import Question, Submission, SubmissionAnswer, DoctorLink, Questionnaire
-from .scoring import calculate_score
-
-from django.contrib.auth.decorators import login_required #импортируем встроенный декоратор
-from django.core.exceptions import PermissionDenied
+from .models import Question, Submission, DoctorLink, Questionnaire
 
 from django.views.decorators.http import require_http_methods
 
-from base64 import b64encode
-from io import BytesIO
-
-import qrcode
 from django.urls import reverse
+from .qr import make_qr_image
+
+from .services import save_submission
+
+from .decorators import doctor_required
 
 #загружем вопросы и варианты
 def questionnaire_page(request):
+    questionnaire = Questionnaire.objects.filter(
+        title="LupusQoL",
+        version="prototype-1",
+    ).first()
+
     questions = Question.objects.filter(
-        scale__questionnaire__title="LupusQoL", #через __ проходит по связям
-        scale__questionnaire__version="prototype-1",
+        scale__questionnaire=questionnaire,
         scale__name="Физическое здоровье",
-    ).prefetch_related("options") #получает варианты к вопросам
+    ).prefetch_related("options")
 
-    return handle_questionnaire(request, questions)
+    return handle_questionnaire(request, questionnaire, questions)
 
 
-def handle_questionnaire(request, questions, doctor=None):
-
+def handle_questionnaire(request, questionnaire, questions, doctor=None):
     score = None
     error = None
 
     if request.method == "POST": #при нажатии отправить браузер отправляет ПОСТ
-        scores = [] #числа
+
         selected_options = [] #выбранные объекты
 
         for question in questions: #проверяем каждый ответ
@@ -49,25 +49,11 @@ def handle_questionnaire(request, questions, doctor=None):
                 error = f"Выберите вариант ответа на вопрос № {question.number}."
                 break
 
-            scores.append(selected_option.score)
+
             selected_options.append(selected_option)
 
-        if error is None and scores: #считаем балл и сохраняем прохождение
-            score = calculate_score(scores)
-            questionnaire = questions[0].scale.questionnaire
-
-            with transaction.atomic(): #объединяет записи в одну транзакцию чтобы неполные не добавились
-                submission = Submission.objects.create(
-                    questionnaire=questionnaire,
-                    score=score,
-                    doctor=doctor,
-                )
-
-                for option in selected_options:
-                    SubmissionAnswer.objects.create(
-                        submission=submission,
-                        option=option,
-                    )
+        if error is None and selected_options:
+            save_submission(questionnaire, selected_options, doctor=doctor)
             return redirect("questionnaire_sent")
 
     return render( #возвращаем страницу браузеру
@@ -86,11 +72,8 @@ def questionnaire_sent(request):
 
 #для авторизации, проверяет вошел ли пользователь в систему и есть ли у него права на доктора
 #три сценария гость → 302, вошедший без группы → 403, врач → 200.
-@login_required(login_url="doctor_login") #декоратор который оборачивает функцию и выполняет проверку до запуска тела
+@doctor_required #декоратор который оборачивает функцию и выполняет проверку до запуска тела
 def doctor_dashboard(request):
-    if not request.user.groups.filter(name="Doctors").exists(): #проверяет группу
-        raise PermissionDenied
-
     questionnaire = Questionnaire.objects.filter(
         title="LupusQoL",
         version="prototype-1",
@@ -111,13 +94,7 @@ def doctor_dashboard(request):
             kwargs={"token": doctor_link.token},
         )
         patient_url = request.build_absolute_uri(patient_path)
-
-        image = qrcode.make(patient_url)
-        with BytesIO() as buffer:
-            image.save(buffer, format="PNG")
-            encoded_image = b64encode(buffer.getvalue()).decode("ascii")
-
-        qr_image = f"data:image/png;base64,{encoded_image}"
+        qr_image = make_qr_image(patient_url)
 
     submissions = Submission.objects.filter(
         doctor=request.user,
@@ -143,4 +120,27 @@ def doctor_questionnaire(request, token):
         scale__name="Физическое здоровье",
     ).prefetch_related("options")
 
-    return handle_questionnaire(request, questions, doctor=link.doctor)
+    return handle_questionnaire(
+        request,
+        link.questionnaire,
+        questions,
+        doctor=link.doctor,
+    )
+
+@doctor_required
+def submission_detail(request, submission_id):
+    submission = get_object_or_404(
+        Submission.objects.select_related("questionnaire"),
+        pk=submission_id,
+        doctor=request.user,
+    )
+
+    answers = submission.answers.select_related("option__question").order_by(
+        "option__question__number"
+    )
+
+    return render(
+        request,
+        "questions/submission_detail.html",
+        {"submission": submission, "answers": answers},
+    )

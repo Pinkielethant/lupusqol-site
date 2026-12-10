@@ -15,13 +15,16 @@ Including another URLconf
     2. Add a URL to urlpatterns:  path('blog/', include('blog.urls'))
 """
 from django.contrib import admin
+from django.contrib.auth.views import LoginView
 from django.urls import path
 
-from questions.views import questionnaire_page
-from questions.views import questionnaire_page, questionnaire_sent
-
-from django.contrib.auth.views import LoginView
-from questions.views import doctor_dashboard, doctor_questionnaire
+from questions.views import (
+    doctor_dashboard,
+    doctor_questionnaire,
+    questionnaire_page,
+    questionnaire_sent,
+    submission_detail,
+)
 
 urlpatterns = [
     path('admin/', admin.site.urls),
@@ -38,8 +41,13 @@ urlpatterns = [
         name="doctor_login",
     ),
     path(
-    "anketa/doctor/<uuid:token>/",
-    doctor_questionnaire,
-    name="doctor_questionnaire",
-),
+        "anketa/doctor/<uuid:token>/",
+        doctor_questionnaire,
+        name="doctor_questionnaire",
+    ),
+    path(
+        "doctor/submissions/<int:submission_id>/",
+        submission_detail,
+        name="submission_detail",
+    ),
 ]

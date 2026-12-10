@@ -1,0 +1,30 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <title>Результат анкеты</title>
+</head>
+<body>
+    <main>
+        <p><a href="{% url 'doctor_dashboard' %}">Вернуться в кабинет</a></p>
+
+        <h1>{{ submission.questionnaire.title }}</h1>
+        <p>Заполнено {{ submission.submitted_at|date:"d.m.Y H:i" }}</p>
+        <p>Физическое здоровье — {{ submission.score|floatformat:"-2" }} из 100</p>
+
+        <h2>Ответы</h2>
+        <ul>
+            {% for answer in answers %}
+                <li>
+                    {{ answer.option.question.number }}. {{ answer.option.question.text }}
+                    <br>
+                    Ответ — {{ answer.option.label }}
+                </li>
+            {% empty %}
+                <li>Для этого прохождения нет сохранённых ответов.</li>
+            {% endfor %}
+        </ul>
+    </main>
+</body>
+</html>

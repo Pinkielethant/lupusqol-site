@@ -8,6 +8,12 @@ from django.contrib.auth.models import Group
 
 from uuid import uuid4 #создает случайный идентификатор
 
+from unittest.mock import patch
+
+from django.db import IntegrityError
+
+from .services import save_submission
+
 class ScoringTests(SimpleTestCase):
     def test_control_example(self):
         scores = [4, 3, 2, 4, 4, 3, 3, 1]
@@ -90,6 +96,27 @@ class SubmissionTests(TestCase):
         response = self.client.post("/anketa/", data=form_data)
 
         self.assertContains(response, "Выберите вариант ответа на вопрос № 3.")
+        self.assertEqual(Submission.objects.count(), 0)
+        self.assertEqual(SubmissionAnswer.objects.count(), 0)
+
+    def test_save_submission_rolls_back_after_answer_error(self):
+        questionnaire, _, option_ids = self.prepare_form_data()
+        first_option = AnswerOption.objects.get(pk=option_ids[0])
+        second_option = AnswerOption.objects.get(pk=option_ids[1])
+
+        original_create = SubmissionAnswer.objects.create
+
+        def create_answer(submission, option):
+            if option.pk == second_option.pk:
+                raise IntegrityError("Тестовый сбой записи второго ответа")
+
+            return original_create(submission=submission, option=option)
+
+        with patch("questions.services.SubmissionAnswer.objects.create",
+                   side_effect=create_answer):
+            with self.assertRaises(IntegrityError):
+                save_submission(questionnaire, [first_option, second_option])
+
         self.assertEqual(Submission.objects.count(), 0)
         self.assertEqual(SubmissionAnswer.objects.count(), 0)
 
