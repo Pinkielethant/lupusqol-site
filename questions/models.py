@@ -1,7 +1,12 @@
 #описваем структуру анкеты в базе данных
+#все таблицы
 
 from django.core.validators import MaxValueValidator
 from django.db import models
+
+from uuid import uuid4
+
+from django.conf import settings
 
 #название и версия анкеты
 class Questionnaire(models.Model): #класс наследуется от базовой модели джанго
@@ -64,3 +69,52 @@ class AnswerOption(models.Model):
     def __str__(self):
         return self.label
 
+#добавляем сохранение оветов
+
+class Submission(models.Model):
+    questionnaire = models.ForeignKey( #связывает прохождение с анкетой
+        Questionnaire,
+        on_delete=models.PROTECT, #запрещает удалять опрос пока есть прохождения
+    )
+    submitted_at = models.DateTimeField(auto_now_add=True) #автоматически запишет дату и времч
+    score = models.FloatField() #хранит рассчитанный балл
+    doctor = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        null=True,
+        blank=True,
+    )
+
+#выбор варианта
+class SubmissionAnswer(models.Model):
+    submission = models.ForeignKey( #связывает ответ с прохождением
+        Submission,
+        on_delete=models.CASCADE,
+        related_name="answers", #имя для обратной связи
+    )
+    option = models.ForeignKey(
+        AnswerOption,
+        on_delete=models.PROTECT,
+    )
+
+
+#связываем доктора с ссылкой и анкетой
+#id->token->doctorid->qid
+class DoctorLink(models.Model):
+    token = models.UUIDField(default=uuid4, unique=True, editable=False) #токен для ссылки
+    doctor = models.ForeignKey( #связь с учетной записью врача
+        settings.AUTH_USER_MODEL, #встроенная модель джанго
+        on_delete=models.CASCADE, #при удалении учетной записи все сслыки удалятся
+    )
+    questionnaire = models.ForeignKey( #связь с версией анкеты
+        Questionnaire,
+        on_delete=models.PROTECT,
+    )
+    #чтобы была только одна ссылка на одну анкету
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["doctor", "questionnaire"],
+                name="unique_doctor_questionnaire_link",
+            ),
+        ]

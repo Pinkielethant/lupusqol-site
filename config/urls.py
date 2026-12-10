@@ -18,8 +18,33 @@ from django.contrib import admin
 from django.urls import path
 
 from questions.views import questionnaire_page
+from questions.views import questionnaire_page, questionnaire_sent
+
+from django.contrib.auth.views import LoginView
+from questions.views import doctor_dashboard, doctor_questionnaire,  submission_detail
 
 urlpatterns = [
     path('admin/', admin.site.urls),
     path("anketa/", questionnaire_page, name="questionnaire"),
+    path("anketa/sent/", questionnaire_sent, name="questionnaire_sent"),
+    path("doctor/", doctor_dashboard, name="doctor_dashboard"),
+    #путь для авторизованных
+    path(
+        "doctor/login/",
+        LoginView.as_view( #готовый обработчик входа из джанго
+            template_name="questions/doctor_login.html",
+            next_page="doctor_dashboard",
+        ),
+        name="doctor_login",
+    ),
+    path(
+    "anketa/doctor/<uuid:token>/",
+    doctor_questionnaire,
+    name="doctor_questionnaire",
+),
+    path(
+    "doctor/submissions/<int:submission_id>/",
+    submission_detail,
+    name="submission_detail",
+),
 ]
