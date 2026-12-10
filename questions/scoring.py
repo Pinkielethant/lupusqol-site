@@ -1,8 +1,17 @@
 def calculate_score(scores):
-    if len(scores) == 0:
+    numeric_scores = []
+
+    for score in scores:
+        if score is not None:
+            numeric_scores.append(score)
+
+    if not numeric_scores:
         return None
 
-    total = sum(scores)
-    maximum = len(scores) * 4
+    if len(numeric_scores) * 2 < len(scores):
+        return None
+
+    total = sum(numeric_scores)
+    maximum = len(numeric_scores) * 4
 
     return total / maximum * 100

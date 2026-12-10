@@ -33,6 +33,15 @@ class ScoringTests(SimpleTestCase):
         result = calculate_score([])
 
         self.assertIsNone(result)
+    
+    def test_scale_with_exactly_half_numeric_answers(self):
+        self.assertEqual(calculate_score([2, None]), 50)
+
+    def test_scale_with_fewer_than_half_numeric_answers(self):
+        self.assertIsNone(calculate_score([4, 2, None, None, None]))
+
+    def test_zero_counts_as_numeric_answer(self):
+        self.assertEqual(calculate_score([0, None]), 0)
 
 
 class SubmissionTests(TestCase):
@@ -78,6 +87,9 @@ class SubmissionTests(TestCase):
         submission = Submission.objects.get()
         self.assertEqual(submission.questionnaire_id, questionnaire.pk)
         self.assertEqual(submission.score, 75)
+        scale_result = submission.scale_results.get()
+        self.assertEqual(scale_result.scale.name, "Физическое здоровье")
+        self.assertEqual(scale_result.score, 75)
         self.assertEqual(submission.answers.count(), 8)
         self.assertCountEqual(
             submission.answers.values_list("option_id", flat=True),
@@ -119,6 +131,39 @@ class SubmissionTests(TestCase):
 
         self.assertEqual(Submission.objects.count(), 0)
         self.assertEqual(SubmissionAnswer.objects.count(), 0)
+
+    def test_save_submission_calculates_each_scale_separately(self):
+        questionnaire, _, option_ids = self.prepare_form_data()
+
+        selected_options = list(
+            AnswerOption.objects.filter(pk__in=option_ids)
+        )
+
+        pain_scale = Scale.objects.create(
+            questionnaire=questionnaire,
+            name="Боль",
+        )
+        pain_question = Question.objects.create(
+            scale=pain_scale,
+            number=9,
+            text="Тестовый вопрос шкалы «Боль»",
+        )
+        pain_option = AnswerOption.objects.create(
+            question=pain_question,
+            label="Достаточно часто",
+            score=2,
+        )
+        selected_options.append(pain_option)
+
+        submission = save_submission(questionnaire, selected_options)
+
+        scores_by_scale = dict(
+            submission.scale_results.values_list("scale__name", "score")
+        )
+        self.assertEqual(
+            scores_by_scale,
+            {"Физическое здоровье": 75, "Боль": 50},
+        )
 
 #тесты на логин
 

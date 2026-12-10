@@ -4,6 +4,30 @@
     <meta charset="UTF-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Результат анкеты</title>
+    <style>
+    .scale-chart {
+        max-width: 36rem;
+        padding: 0;
+        list-style: none;
+    }
+
+    .scale-chart li {
+        margin-bottom: 1rem;
+    }
+
+    .scale-track {
+        height: 0.75rem;
+        margin-top: 0.25rem;
+        background-color: #e5e7eb;
+        border-radius: 0.25rem;
+        overflow: hidden;
+    }
+
+    .scale-bar {
+        height: 100%;
+        background-color: #2563eb;
+    }
+</style>
 </head>
 <body>
     <main>
@@ -11,8 +35,32 @@
 
         <h1>{{ submission.questionnaire.title }}</h1>
         <p>Заполнено {{ submission.submitted_at|date:"d.m.Y H:i" }}</p>
-        <p>Физическое здоровье — {{ submission.score|floatformat:"-2" }} из 100</p>
+        <h2>Баллы по шкалам</h2>
 
+<ul class="scale-chart">
+    {% for result in scale_results %}
+                <li>
+                    {{ result.scale.name }} —
+                    {% if result.score is None %}
+                        <strong>Недостаточно данных</strong>
+                    {% else %}
+                        <strong>{{ result.score|floatformat:"-2" }} из 100</strong>
+
+                        <div class="scale-track" aria-hidden="true">
+                            <div
+                                class="scale-bar"
+                                style="width: {{ result.score|floatformat:'-2u' }}%;"
+                            ></div>
+                        </div>
+                    {% endif %}
+                </li>
+    {% empty %}
+        <li>
+            Физическое здоровье —
+            <strong>{{ submission.score|floatformat:"-2" }} из 100</strong>
+        </li>
+    {% endfor %}
+</ul>
         <h2>Ответы</h2>
         <ul>
             {% for answer in answers %}

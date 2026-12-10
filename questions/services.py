@@ -3,29 +3,55 @@ from django.db import transaction
 from .models import Submission, SubmissionAnswer
 from .scoring import calculate_score
 
+from .models import Submission, SubmissionAnswer, SubmissionScaleResult
+
 
 def save_submission(questionnaire, selected_options, doctor=None):
-    scores = []
+    scores_by_scale = {}
 
-    #собираем баллы
     for option in selected_options:
-        scores.append(option.score)
+        scale = option.question.scale
 
-    score = calculate_score(scores)
+        if scale not in scores_by_scale:
+            scores_by_scale[scale] = []
 
-    #записываем все одной транзакцией
+        scores_by_scale[scale].append(option.score)
+
+    results_by_scale = {}
+
+    for scale, scores in scores_by_scale.items():
+        results_by_scale[scale] = calculate_score(scores)
+
+    legacy_score = None
+
+    for scale, score in results_by_scale.items():
+        if score is None:
+            continue
+
+        if legacy_score is None:
+            legacy_score = score
+
+        if scale.name == "Физическое здоровье":
+            legacy_score = score
+            break
     with transaction.atomic():
-        #cохраняем анкету
         submission = Submission.objects.create(
             questionnaire=questionnaire,
-            score=score,
+            score=legacy_score,
             doctor=doctor,
         )
-        #сохраняем ответы 
+
         for option in selected_options:
             SubmissionAnswer.objects.create(
                 submission=submission,
                 option=option,
+            )
+
+        for scale, score in results_by_scale.items():
+            SubmissionScaleResult.objects.create(
+                submission=submission,
+                scale=scale,
+                score=score,
             )
 
     return submission
