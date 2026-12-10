@@ -164,6 +164,34 @@ class SubmissionTests(TestCase):
             scores_by_scale,
             {"Физическое здоровье": 75, "Боль": 50},
         )
+    def test_repeated_submission_token_saves_one_submission(self):
+        _, form_data, _ = self.prepare_form_data()
+        form_data["submission_token"] = str(uuid4())
+
+        first_response = self.client.post("/anketa/", data=form_data)
+        second_response = self.client.post("/anketa/", data=form_data)
+
+        self.assertRedirects(first_response, "/anketa/sent/")
+        self.assertRedirects(second_response, "/anketa/sent/")
+        self.assertEqual(Submission.objects.count(), 1)
+        self.assertEqual(SubmissionAnswer.objects.count(), 8)
+
+    def test_different_submission_tokens_save_two_submissions(self):
+        _, form_data, _ = self.prepare_form_data()
+
+        first_form = form_data.copy()
+        first_form["submission_token"] = str(uuid4())
+
+        second_form = form_data.copy()
+        second_form["submission_token"] = str(uuid4())
+
+        first_response = self.client.post("/anketa/", data=first_form)
+        second_response = self.client.post("/anketa/", data=second_form)
+
+        self.assertRedirects(first_response, "/anketa/sent/")
+        self.assertRedirects(second_response, "/anketa/sent/")
+        self.assertEqual(Submission.objects.count(), 2)
+        self.assertEqual(SubmissionAnswer.objects.count(), 16)
 
 #тесты на логин
 
