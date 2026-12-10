@@ -17,11 +17,15 @@
 
 <ul>
     {% for submission in submissions %}
-        <li>
-            {{ submission.questionnaire.title }}
-            · {{ submission.submitted_at|date:"d.m.Y H:i" }}
-            · {{ submission.score|floatformat:"-2" }} из 100
-        </li>
+       
+           <li>
+    <a href="{% url 'submission_detail' submission_id=submission.pk %}">
+        {{ submission.questionnaire.title }}
+        · {{ submission.submitted_at|date:"d.m.Y H:i" }}
+        · {{ submission.score|floatformat:"-2" }} из 100
+    </a>
+</li>
+      
     {% empty %}
         <li>Заполненных анкет пока нет.</li>
     {% endfor %}

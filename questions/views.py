@@ -144,3 +144,24 @@ def doctor_questionnaire(request, token):
     ).prefetch_related("options")
 
     return handle_questionnaire(request, questions, doctor=link.doctor)
+
+#при нажатии видно информацию
+@login_required(login_url="doctor_login")
+def submission_detail(request, submission_id):
+    if not request.user.groups.filter(name="Doctors").exists():
+        raise PermissionDenied
+
+    submission = get_object_or_404(
+        Submission.objects.select_related("questionnaire"),
+        pk=submission_id,
+        doctor=request.user,
+    )
+    answers = submission.answers.select_related("option__question").order_by(
+        "option__question__number"
+    )
+
+    return render(
+        request,
+        "questions/submission_detail.html",
+        {"submission": submission, "answers": answers},
+    )
