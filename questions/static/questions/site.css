@@ -1,0 +1,211 @@
+:root {
+    --teal: #176b68;
+    --teal-dark: #105653;
+    --teal-light: #e3f3ef;
+    --background: #f1f6f5;
+    --surface: #fff;
+    --border: #cddedb;
+    --text: #203332;
+}
+
+* {
+    box-sizing: border-box;
+}
+
+body {
+    margin: 0;
+    background: var(--background);
+    color: var(--text);
+    font: 1rem / 1.55 system-ui, sans-serif;
+}
+
+.site-header {
+    background: var(--teal);
+    color: white;
+}
+
+.header-inner {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 1rem;
+    max-width: 66rem;
+    margin: 0 auto;
+    padding: 0.85rem 1rem;
+}
+
+.site-name {
+    font-size: 1.25rem;
+}
+
+.site-header a {
+    color: white;
+}
+
+.page {
+    max-width: 66rem;
+    margin: 0 auto;
+    padding: 1.5rem 1rem 3rem;
+}
+
+.page--narrow {
+    max-width: 46rem;
+}
+
+h1 {
+    margin: 0 0 1rem;
+    font-size: clamp(1.5rem, 4vw, 2rem);
+}
+
+a {
+    color: var(--teal-dark);
+}
+
+.card {
+    margin-bottom: 1rem;
+    padding: 1rem;
+    border: 1px solid var(--border);
+    border-radius: 0.75rem;
+    background: var(--surface);
+}
+
+.card h2 {
+    margin-top: 0;
+    font-size: 1.15rem;
+}
+
+.question-card {
+    min-width: 0;
+    margin: 0;
+    padding: 0;
+    border: 0;
+}
+
+.question-card legend {
+    max-width: 100%;
+    margin-bottom: 0.75rem;
+    padding: 0;
+    font-weight: 600;
+    overflow-wrap: break-word;
+}
+
+.answer-option {
+    display: flex;
+    align-items: center;
+    gap: 0.75rem;
+    min-height: 44px;
+    margin-top: 0.4rem;
+    padding: 0.5rem 0.75rem;
+    border: 1px solid var(--border);
+    border-radius: 0.5rem;
+    cursor: pointer;
+}
+
+.answer-option input {
+    flex-shrink: 0;
+    margin: 0;
+    accent-color: var(--teal);
+}
+
+.answer-option:has(input:checked) {
+    border-color: var(--teal);
+    background: var(--teal-light);
+}
+
+.answer-option:focus-within {
+    outline: 2px solid var(--teal-dark);
+    outline-offset: 2px;
+}
+
+.button {
+    padding: 0.7rem 1rem;
+    border: 0;
+    border-radius: 0.5rem;
+    background: var(--teal);
+    color: white;
+    font: inherit;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.button:hover {
+    background: var(--teal-dark);
+}
+
+.form-error {
+    color: #9d2828;
+}
+
+.card img {
+    max-width: 100%;
+    height: auto;
+}
+
+.login-card {
+    max-width: 26rem;
+    margin: 2rem auto;
+    padding: 1.5rem;
+}
+
+.login-form {
+    display: grid;
+    gap: 1rem;
+}
+
+.login-form label {
+    display: block;
+    margin-bottom: 0.25rem;
+    font-weight: 600;
+}
+
+.login-form input:not([type="hidden"]) {
+    width: 100%;
+    padding: 0.65rem 0.75rem;
+    border: 1px solid var(--border);
+    border-radius: 0.5rem;
+    font: inherit;
+}
+
+.login-form input:focus-visible,
+.header-button:focus-visible {
+    outline: 2px solid currentColor;
+    outline-offset: 3px;
+}
+
+.header-button {
+    padding: 0.45rem 0.85rem;
+    border: 1px solid white;
+    border-radius: 0.5rem;
+    background: transparent;
+    color: white;
+    font: inherit;
+    cursor: pointer;
+}
+
+.header-button:hover {
+    background: var(--teal-dark);
+}
+
+.password-field {
+    display: flex;
+    gap: 0.5rem;
+}
+
+.password-field input {
+    min-width: 0;
+}
+
+.password-toggle {
+    flex-shrink: 0;
+    padding: 0.4rem 0.65rem;
+    border: 1px solid var(--border);
+    border-radius: 0.5rem;
+    background: var(--surface);
+    color: var(--teal-dark);
+    font: inherit;
+    cursor: pointer;
+}
+
+.password-toggle:hover {
+    background: var(--teal-light);
+}
