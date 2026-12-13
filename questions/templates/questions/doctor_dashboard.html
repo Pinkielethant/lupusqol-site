@@ -9,6 +9,10 @@
 {% endblock %}
 {% block content %}
     <h1>Кабинет врача</h1>
+    <section class="card">
+        <h2>Пациенты</h2>
+        <a href="{% url 'patient_list' %}">Мои пациенты</a>
+    </section>
 
     {% if patient_url %}
         <section class="card">
@@ -27,15 +31,26 @@
 
         <ul>
             {% for submission in submissions %}
-                <li>
+                                <li class="submission-item">
                     <a href="{% url 'submission_detail' submission_id=submission.pk %}">
-                        {{ submission.questionnaire.title }}
-                        · {{ submission.submitted_at|date:"d.m.Y H:i" }}
-                        · {% if submission.score is None %}
-                            Недостаточно данных
-                        {% else %}
-                            {{ submission.score|floatformat:"-2" }} из 100
-                        {% endif %}
+                        <strong>
+                            {% if submission.patient_name %}
+                                {{ submission.patient_name }}
+                            {% else %}
+                                Пациент не указан
+                            {% endif %}
+                        </strong>
+
+                        <div>
+                            {{ submission.questionnaire.title }}
+                            · {{ submission.submitted_at|date:"d.m.Y H:i" }}
+                        </div>
+
+                        <div>
+                            {% if submission.patient_age is not None %}
+                                Возраст: {{ submission.patient_age }}
+                            {% endif %}
+                        </div>
                     </a>
                 </li>
             {% empty %}

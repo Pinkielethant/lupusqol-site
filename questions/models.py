@@ -94,6 +94,26 @@ class Submission(models.Model):
         editable=False,
     )
 
+    patient_name = models.CharField(
+        max_length=200,
+        blank=True,
+        default="",
+    )
+
+    patient_age = models.PositiveSmallIntegerField(
+        null=True,
+        blank=True,
+        validators=[MaxValueValidator(120)],
+    )
+
+    patient = models.ForeignKey(
+        "Patient",
+        on_delete=models.PROTECT,
+        related_name="submissions",
+        null=True,
+        blank=True,
+    )
+
 #выбор варианта
 class SubmissionAnswer(models.Model):
     submission = models.ForeignKey( #связывает ответ с прохождением
@@ -147,3 +167,17 @@ class SubmissionScaleResult(models.Model):
                 name="unique_submission_scale_result",
             ),
         ]
+
+class Patient(models.Model):
+    doctor = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="patients",
+    )
+
+    full_name = models.CharField(max_length=200)
+
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return self.full_name

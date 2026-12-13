@@ -16,6 +16,14 @@ from uuid import UUID, uuid4
 
 from django.http import HttpResponseBadRequest
 
+from .models import Patient
+from django.db import transaction
+from django.http import HttpResponseBadRequest
+
+from .history import build_history_chart
+from .models import SubmissionScaleResult
+
+from .history import build_history_chart
 
 #загружем вопросы и варианты в правильной версии
 def get_current_lupusqol():
@@ -40,6 +48,9 @@ def questionnaire_page(request):
 def handle_questionnaire(request, questionnaire, questions, doctor=None):
     score = None
     error = None
+    patient_name = ""
+    patient_age_text = ""
+    patient_age = None
 
     submission_token = uuid4()
 
@@ -53,9 +64,32 @@ def handle_questionnaire(request, questionnaire, questions, doctor=None):
             except ValueError:
                 return HttpResponseBadRequest("Некорректный идентификатор отправки.")
         
+        patient_name = request.POST.get("patient_name", "").strip()
+        patient_age_text = request.POST.get("patient_age", "").strip()
+
+        requires_patient_data = (
+            questionnaire is not None
+            and questionnaire.version == "full-1"
+        )
+
+        if requires_patient_data or patient_name or patient_age_text:
+            if not patient_name or len(patient_name) > 200:
+                error = "Укажите ФИО пациента."
+            else:
+                try:
+                    patient_age = int(patient_age_text)
+
+                    if patient_age < 0 or patient_age > 120:
+                        error = "Укажите корректный возраст."
+
+                except ValueError:
+                    error = "Укажите корректный возраст."
         selected_options = [] #выбранные объекты
 
-        for question in questions: #проверяем каждый ответ
+        for question in questions:
+            if error is not None:
+                break
+            #проверяем каждый ответ
             field_name = f"question_{question.pk}"
             selected_id = request.POST.get(field_name)
 
@@ -78,6 +112,8 @@ def handle_questionnaire(request, questionnaire, questions, doctor=None):
                 selected_options,
                 doctor=doctor,
                 submission_token=submission_token,
+                patient_name=patient_name,
+                patient_age=patient_age,
             )
             return redirect("questionnaire_sent")
 
@@ -89,6 +125,8 @@ def handle_questionnaire(request, questionnaire, questions, doctor=None):
             "score": score,
             "error": error,
             "submission_token": submission_token or uuid4(),
+            "patient_name": patient_name,
+            "patient_age_text": patient_age_text
         },
     )
 
@@ -165,6 +203,10 @@ def submission_detail(request, submission_id):
         "scale_id"
     )
 
+    patients = Patient.objects.filter(
+        doctor=request.user,
+    ).order_by("full_name")
+
     return render(
         request,
         "questions/submission_detail.html",
@@ -172,5 +214,120 @@ def submission_detail(request, submission_id):
             "submission": submission,
             "answers": answers,
             "scale_results": scale_results,
+            "patients": patients,
+        },
+        
+    )
+
+@doctor_required
+@require_http_methods(["POST"])
+def attach_patient(request, submission_id):
+    action = request.POST.get("action")
+
+    with transaction.atomic():
+        submission = get_object_or_404(
+            Submission.objects.select_for_update(),
+            pk=submission_id,
+            doctor=request.user,
+        )
+
+        if submission.patient is not None:
+            return redirect("submission_detail", submission_id=submission.pk)
+
+        if action == "create":
+            if not submission.patient_name:
+                return HttpResponseBadRequest("ФИО пациента не указано.")
+
+            patient = Patient.objects.create(
+                doctor=request.user,
+                full_name=submission.patient_name,
+            )
+
+        elif action == "attach":
+            patient_id = request.POST.get("patient_id", "")
+
+            if not patient_id.isdigit():
+                return HttpResponseBadRequest("Выберите пациента.")
+
+            patient = get_object_or_404(
+                Patient,
+                pk=patient_id,
+                doctor=request.user,
+            )
+
+        else:
+            return HttpResponseBadRequest("Неизвестное действие.")
+
+        submission.patient = patient
+        submission.save(update_fields=["patient"])
+
+    return redirect("submission_detail", submission_id=submission.pk)
+
+@doctor_required
+def patient_list(request):
+    patients = Patient.objects.filter(
+        doctor=request.user,
+    ).order_by("full_name")
+
+    return render(
+        request,
+        "questions/patient_list.html",
+        {"patients": patients},
+    )
+
+@doctor_required
+def patient_detail(request, patient_id):
+    patient = get_object_or_404(
+        Patient,
+        pk=patient_id,
+        doctor=request.user,
+    )
+
+    submissions = patient.submissions.filter(
+        doctor=request.user,
+    ).select_related("questionnaire").order_by("-submitted_at", "-pk")
+    results = SubmissionScaleResult.objects.filter(
+        submission__patient=patient,
+        submission__doctor=request.user,
+    )
+
+    available_scales = results.values(
+        "scale_id",
+        "scale__name",
+        "scale__questionnaire__version",
+    ).order_by(
+        "scale__questionnaire__version",
+        "scale_id",
+    ).distinct()
+
+    charts = []
+
+    for scale in available_scales:
+        chart_results = list(
+            results.filter(
+                scale_id=scale["scale_id"],
+            ).select_related("submission").order_by(
+                "submission__submitted_at",
+                "submission_id",
+            )
+        )
+
+        points, segments = build_history_chart(chart_results)
+
+        charts.append({
+            "name": scale["scale__name"],
+            "version": scale["scale__questionnaire__version"],
+            "points": points,
+            "segments": segments,
+            "results": chart_results,
+        })
+
+    return render(
+        request,
+        "questions/patient_detail.html",
+        {
+            "patient": patient,
+            "submissions": submissions,
+            "charts": charts,
         },
     )
