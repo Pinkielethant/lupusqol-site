@@ -1,14 +1,11 @@
-<!DOCTYPE html>
-<html lang="ru">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Анкета отправлена</title>
-</head>
-<body>
-    <main>
+{% extends "questions/base.html" %}
+
+{% block title %}Анкета отправлена{% endblock %}
+{% block page_class %}page--narrow{% endblock %}
+
+{% block content %}
+    <section class="card">
         <h1>Анкета отправлена</h1>
         <p>Спасибо, ваши ответы сохранены.</p>
-    </main>
-</body>
-</html>
+    </section>
+{% endblock %}

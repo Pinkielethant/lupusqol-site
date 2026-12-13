@@ -17,6 +17,7 @@ Including another URLconf
 from django.contrib import admin
 from django.contrib.auth.views import LoginView
 from django.urls import path
+from django.contrib.auth.views import LoginView, LogoutView
 
 from questions.views import (
     doctor_dashboard,
@@ -49,5 +50,10 @@ urlpatterns = [
         "doctor/submissions/<int:submission_id>/",
         submission_detail,
         name="submission_detail",
+    ),
+        path(
+        "doctor/logout/",
+        LogoutView.as_view(next_page="doctor_login"),
+        name="doctor_logout",
     ),
 ]

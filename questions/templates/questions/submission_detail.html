@@ -1,51 +1,52 @@
-<!DOCTYPE html>
-<html lang="ru">
-<head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1">
-    <title>Результат анкеты</title>
+{% extends "questions/base.html" %}
+
+{% block title %}Результат анкеты{% endblock %}
+
+{% block header_nav %}
+    <a href="{% url 'doctor_dashboard' %}">Кабинет врача</a>
+{% endblock %}
+
+{% block extra_head %}
     <style>
-    .scale-chart {
-        max-width: 36rem;
-        padding: 0;
-        list-style: none;
-    }
+        .scale-chart {
+            max-width: 36rem;
+            padding: 0;
+            list-style: none;
+        }
 
-    .scale-chart li {
-        margin-bottom: 1rem;
-    }
+        .scale-chart li {
+            margin-bottom: 1rem;
+        }
 
-    .scale-track {
-        height: 0.75rem;
-        margin-top: 0.25rem;
-        background-color: #e5e7eb;
-        border-radius: 0.25rem;
-        overflow: hidden;
-    }
+        .scale-track {
+            height: 0.75rem;
+            margin-top: 0.25rem;
+            overflow: hidden;
+            border-radius: 0.25rem;
+            background: var(--teal-light);
+        }
 
-    .scale-bar {
-        height: 100%;
-        background-color: #2563eb;
-    }
-</style>
-</head>
-<body>
-    <main>
-        <p><a href="{% url 'doctor_dashboard' %}">Вернуться в кабинет</a></p>
+        .scale-bar {
+            height: 100%;
+            background: var(--teal);
+        }
+    </style>
+{% endblock %}
 
+{% block content %}
+    <section class="card">
         <h1>{{ submission.questionnaire.title }}</h1>
         <p>Заполнено {{ submission.submitted_at|date:"d.m.Y H:i" }}</p>
-        <h2>Баллы по шкалам</h2>
 
-<ul class="scale-chart">
-    {% for result in scale_results %}
+        <h2>Баллы по шкалам</h2>
+        <ul class="scale-chart">
+            {% for result in scale_results %}
                 <li>
                     {{ result.scale.name }} —
                     {% if result.score is None %}
                         <strong>Недостаточно данных</strong>
                     {% else %}
                         <strong>{{ result.score|floatformat:"-2" }} из 100</strong>
-
                         <div class="scale-track" aria-hidden="true">
                             <div
                                 class="scale-bar"
@@ -54,25 +55,31 @@
                         </div>
                     {% endif %}
                 </li>
-    {% empty %}
-        <li>
-            Физическое здоровье —
-            <strong>{{ submission.score|floatformat:"-2" }} из 100</strong>
-        </li>
-    {% endfor %}
-</ul>
-        <h2>Ответы</h2>
-        <ul>
-            {% for answer in answers %}
+            {% empty %}
                 <li>
-                    {{ answer.option.question.number }}. {{ answer.option.question.text }}
+                    Физическое здоровье —
+                    {% if submission.score is None %}
+                        <strong>Недостаточно данных</strong>
+                    {% else %}
+                        <strong>{{ submission.score|floatformat:"-2" }} из 100</strong>
+                    {% endif %}
+                </li>
+            {% endfor %}
+        </ul>
+    </section>
+
+    <section class="card">
+        <h2>Ответы</h2>
+        <ol>
+            {% for answer in answers %}
+                <li value="{{ answer.option.question.number }}">
+                    {{ answer.option.question.text }}
                     <br>
-                    Ответ — {{ answer.option.label }}
+                    <strong>Ответ:</strong> {{ answer.option.label }}
                 </li>
             {% empty %}
                 <li>Для этого прохождения нет сохранённых ответов.</li>
             {% endfor %}
-        </ul>
-    </main>
-</body>
-</html>
+        </ol>
+    </section>
+{% endblock %}
