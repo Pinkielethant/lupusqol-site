@@ -13,6 +13,7 @@ def save_submission(
     submission_token=None,
     patient_name="",
     patient_age=None,
+    source=Submission.Source.ELECTRONIC,
 ):
     scores_by_scale = {}
 
@@ -50,6 +51,7 @@ def save_submission(
                 doctor=doctor,
                 patient_name=patient_name,
                 patient_age=patient_age,
+                source=source,
             )
         else:
             submission, created = Submission.objects.get_or_create(
@@ -60,6 +62,7 @@ def save_submission(
                     "doctor": doctor,
                     "patient_name": patient_name,
                     "patient_age": patient_age,
+                    "source": source,
                 },
             )
 

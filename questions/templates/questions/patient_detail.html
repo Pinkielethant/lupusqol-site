@@ -121,6 +121,7 @@
                 <li class="submission-item">
                     <a href="{% url 'submission_detail' submission_id=submission.pk %}">
                         <strong>{{ submission.questionnaire.title }}</strong>
+                        {% include "questions/submission_source.html" %}
                         <div>
                             {{ submission.submitted_at|date:"d.m.Y H:i" }}
                         </div>

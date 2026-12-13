@@ -18,6 +18,8 @@ from django.contrib import admin
 from django.contrib.auth.views import LoginView
 from django.urls import path
 from django.contrib.auth.views import LoginView, LogoutView
+from questions.views import scan_upload
+from questions.views import scan_confirm
 
 from questions.views import (
     doctor_dashboard,
@@ -74,4 +76,14 @@ urlpatterns = [
         patient_detail,
         name="patient_detail",
     ),
+    path(
+    "doctor/scans/",
+    scan_upload,
+    name="scan_upload",
+),
+path(
+    "doctor/scans/confirm/",
+    scan_confirm,
+    name="scan_confirm",
+),
 ]

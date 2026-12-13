@@ -36,6 +36,7 @@
 {% block content %}
     <section class="card">
         <h1>{{ submission.questionnaire.title }}</h1>
+        {% include "questions/submission_source.html" %}
 
         <p>
             <strong>Пациент:</strong>
