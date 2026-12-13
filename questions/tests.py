@@ -395,10 +395,14 @@ class DoctorLinkTests(TestCase):
         self.client.force_login(first_doctor)
         response = self.client.get("/doctor/")
 
-        self.assertEqual(response.status_code, 200)
-        self.assertQuerySetEqual(response.context["submissions"], [own_submission])
-        self.assertContains(response, "75")
+        submissions = response.context["submissions"]
 
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(submissions.count(), 1)
+        self.assertEqual(submissions[0], own_submission)
+        self.assertEqual(submissions[0].doctor, first_doctor)
+        self.assertEqual(submissions[0].score, 75)
+    
     def test_dashboard_shows_same_questionnaire_link_after_login_again(self):
         doctors = Group.objects.create(name="Doctors")
         doctor = get_user_model().objects.create_user(username="link_owner")

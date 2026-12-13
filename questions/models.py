@@ -114,6 +114,17 @@ class Submission(models.Model):
         blank=True,
     )
 
+        #вид заполнения анкеты
+    class Source(models.TextChoices):
+        ELECTRONIC = "electronic", "Электронная"
+        PAPER = "paper", "Бумажная"
+
+    source = models.CharField(
+        max_length=20,
+        choices=Source.choices,
+        default=Source.ELECTRONIC,
+    )
+
 #выбор варианта
 class SubmissionAnswer(models.Model):
     submission = models.ForeignKey( #связывает ответ с прохождением

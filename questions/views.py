@@ -25,6 +25,17 @@ from .models import SubmissionScaleResult
 
 from .history import build_history_chart
 
+from django.http import HttpResponse
+
+import cv2
+import numpy as np
+
+from .forms import ScanUploadForm, ScanReviewForm
+from .scan_processing.pipeline import process_questionnaire
+
+
+
+
 #загружем вопросы и варианты в правильной версии
 def get_current_lupusqol():
     questionnaires = Questionnaire.objects.filter(title="LupusQoL")
@@ -330,4 +341,168 @@ def patient_detail(request, patient_id):
             "submissions": submissions,
             "charts": charts,
         },
+    )
+
+#загрузка и распознавание бумажной анкеты
+@doctor_required
+def scan_upload(request):
+
+    results = None
+    error = None
+
+    if request.method == "POST":
+
+        form = ScanUploadForm(request.POST, request.FILES)
+
+        if form.is_valid():
+
+            images = {}
+
+            try:
+
+                #преобразуем загруженные файлы в изображения
+                for page_number in range(1, 5):
+
+                    uploaded_file = form.cleaned_data[
+                        f"page{page_number}"
+                    ]
+
+                    uploaded_file.seek(0)
+
+                    data = np.frombuffer(
+                        uploaded_file.read(),
+                        dtype=np.uint8,
+                    )
+
+                    image = cv2.imdecode(
+                        data,
+                        cv2.IMREAD_COLOR,
+                    )
+
+                    if image is None:
+                        raise ValueError(
+                            f"Не удалось прочитать страницу {page_number}."
+                        )
+
+                    images[page_number] = image
+
+                #распознаем всю анкету
+                results = process_questionnaire(images)
+
+            except (ValueError, cv2.error):
+                error = (
+                    "Не удалось обработать анкету. "
+                    "Проверьте качество фотографий и порядок страниц."
+                )
+
+    else:
+        form = ScanUploadForm()
+
+    if results is not None:
+
+        questionnaire = get_object_or_404(
+            Questionnaire,
+            title="LupusQoL",
+            version="full-1",
+        )
+
+        review_form = ScanReviewForm(
+            questionnaire=questionnaire,
+            results=results,
+            initial={
+                "patient_name": form.cleaned_data["patient_name"],
+                "patient_age": form.cleaned_data["patient_age"],
+            },
+        )
+
+        return render(
+            request,
+            "questions/scan_review.html",
+            {"review_form": review_form},
+        )
+
+    return render(
+        request,
+        "questions/scan_upload.html",
+        {
+            "form": form,
+            "results": results,
+            "error": error,
+        },
+    )
+
+#проверка и сохранение исправленных ответов
+@doctor_required
+@require_http_methods(["POST"])
+def scan_confirm(request):
+
+    questionnaire = get_object_or_404(
+        Questionnaire,
+        title="LupusQoL",
+        version="full-1",
+    )
+
+    review_form = ScanReviewForm(
+        questionnaire=questionnaire,
+        data=request.POST,
+    )
+
+    if review_form.is_valid():
+
+        patient_name = review_form.cleaned_data["patient_name"]
+        patient_age = review_form.cleaned_data["patient_age"]
+        submission_token = review_form.cleaned_data["submission_token"]
+
+        questions = Question.objects.filter(
+            scale__questionnaire=questionnaire,
+        ).order_by("number")
+
+        selected_options = []
+
+        #получаем проверенные врачом варианты ответов
+        for question in questions:
+
+            field_name = f"question_{question.pk}"
+
+            option = review_form.cleaned_data[field_name]
+
+            selected_options.append(option)
+
+        if len(selected_options) != 34:
+            review_form.add_error(
+                None,
+                "Анкета должна содержать 34 ответа.",
+            )
+
+        else:
+
+            #сохраняем анкету через существующий сервис
+            with transaction.atomic():
+
+                save_submission(
+                    questionnaire,
+                    selected_options,
+                    doctor=request.user,
+                    submission_token=submission_token,
+                    patient_name=patient_name,
+                    patient_age=patient_age,
+                    source=Submission.Source.PAPER,
+                )
+
+                submission = get_object_or_404(
+                    Submission,
+                    submission_token=submission_token,
+                    doctor=request.user,
+                    questionnaire=questionnaire,
+                )
+
+            return redirect(
+                "submission_detail",
+                submission_id=submission.pk,
+            )
+
+    return render(
+        request,
+        "questions/scan_review.html",
+        {"review_form": review_form},
     )

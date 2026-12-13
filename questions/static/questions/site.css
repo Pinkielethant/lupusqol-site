@@ -353,3 +353,132 @@ a {
         grid-template-columns: 1fr;
     }
 }
+
+.scan-grid {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 20px;
+    margin: 25px 0;
+}
+
+.scan-field {
+    border: 2px dashed #b9d6d3;
+    border-radius: 12px;
+    background-color: #f4f9f8;
+    padding: 25px;
+}
+
+.scan-field h3 {
+    margin-top: 0;
+    color: #287d78;
+}
+
+.scan-field input {
+    max-width: 100%;
+}
+
+.scan-table {
+    width: 100%;
+    border-collapse: collapse;
+}
+
+.scan-table th,
+.scan-table td {
+    padding: 12px;
+    border-bottom: 1px solid #d0e2df;
+    text-align: left;
+}
+
+.scan-table th {
+    background-color: #e2f1ef;
+}
+
+@media (max-width: 800px) {
+    .scan-grid {
+        grid-template-columns: 1fr;
+    }
+}
+
+.review-question {
+    background-color: white;
+    border: 1px solid #d0e2df;
+    border-radius: 12px;
+    padding: 20px;
+    margin-bottom: 15px;
+}
+
+.review-question label {
+    display: block;
+    font-weight: 600;
+    margin-bottom: 15px;
+}
+
+.review-question select {
+    width: 100%;
+    padding: 12px;
+    border: 1px solid #b9d6d3;
+    border-radius: 8px;
+    font-size: 16px;
+}
+
+.review-question p {
+    color: #617e7b;
+    font-size: 14px;
+}
+
+.scan-patient {
+    background-color: #f4f9f8;
+    border: 1px solid #d0e2df;
+    border-radius: 12px;
+    padding: 25px;
+    margin-bottom: 25px;
+}
+
+.scan-patient input {
+    width: 100%;
+    box-sizing: border-box;
+    padding: 12px;
+    border: 1px solid #b9d6d3;
+    border-radius: 8px;
+    font-size: 16px;
+}
+
+/*вопросы требующие ручной проверки*/
+.review-warning {
+    background-color: #fff0f0;
+    border: 1px solid #e6a0a0;
+}
+
+.review-warning label {
+    color: #8b3333;
+}
+
+.review-warning select {
+    background-color: #ffffff;
+    border-color: #dc9999;
+}
+
+.review-warning p {
+    color: #b94242;
+    font-weight: 500;
+}
+
+/*пометки источника анкеты*/
+.submission-source {
+    display: inline-block;
+    padding: 5px 12px;
+    border-radius: 20px;
+    font-size: 13px;
+    font-weight: 600;
+    margin-top: 6px;
+}
+
+.source-electronic {
+    background-color: #dff3ef;
+    color: #287d78;
+}
+
+.source-paper {
+    background-color: #e4edfc;
+    color: #416ab0;
+}
