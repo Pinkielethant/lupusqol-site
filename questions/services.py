@@ -6,7 +6,14 @@ from .scoring import calculate_score
 from .models import Submission, SubmissionAnswer, SubmissionScaleResult
 
 
-def save_submission(questionnaire, selected_options, doctor=None, submission_token=None):
+def save_submission(
+    questionnaire,
+    selected_options,
+    doctor=None,
+    submission_token=None,
+    patient_name="",
+    patient_age=None,
+):
     scores_by_scale = {}
 
     for option in selected_options:
@@ -41,6 +48,8 @@ def save_submission(questionnaire, selected_options, doctor=None, submission_tok
                 questionnaire=questionnaire,
                 score=legacy_score,
                 doctor=doctor,
+                patient_name=patient_name,
+                patient_age=patient_age,
             )
         else:
             submission, created = Submission.objects.get_or_create(
@@ -49,6 +58,8 @@ def save_submission(questionnaire, selected_options, doctor=None, submission_tok
                     "questionnaire": questionnaire,
                     "score": legacy_score,
                     "doctor": doctor,
+                    "patient_name": patient_name,
+                    "patient_age": patient_age,
                 },
             )
 

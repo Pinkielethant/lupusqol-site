@@ -25,6 +25,9 @@ from questions.views import (
     questionnaire_page,
     questionnaire_sent,
     submission_detail,
+    attach_patient,
+    patient_list,
+    patient_detail
 )
 
 urlpatterns = [
@@ -55,5 +58,20 @@ urlpatterns = [
         "doctor/logout/",
         LogoutView.as_view(next_page="doctor_login"),
         name="doctor_logout",
+    ),
+        path(
+        "doctor/submissions/<int:submission_id>/patient/",
+        attach_patient,
+        name="attach_patient",
+    ),
+        path(
+        "doctor/patients/",
+        patient_list,
+        name="patient_list",
+    ),
+        path(
+        "doctor/patients/<int:patient_id>/",
+        patient_detail,
+        name="patient_detail",
     ),
 ]

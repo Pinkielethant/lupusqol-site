@@ -7,7 +7,7 @@ from django.core.exceptions import PermissionDenied
 def doctor_required(view):
     @login_required(login_url="doctor_login")
     @wraps(view)
-    def wrapped_view(request, *args, **kwargs):
+    def wrapped_view(request, *args, **kwargs): #проверяет на группу докторов
         if not request.user.groups.filter(name="Doctors").exists():
             raise PermissionDenied
 
