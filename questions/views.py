@@ -1,41 +1,99 @@
-from django.db import transaction
+from uuid import UUID, uuid4
+
+import cv2
+
 from django.shortcuts import redirect, render, get_object_or_404
-
-from .models import Question, Submission, SubmissionAnswer, DoctorLink, Questionnaire
-from .scoring import calculate_score
-
-from django.contrib.auth.decorators import login_required #импортируем встроенный декоратор
-from django.core.exceptions import PermissionDenied
-
 from django.views.decorators.http import require_http_methods
-
-from base64 import b64encode
-from io import BytesIO
-
-import qrcode
 from django.urls import reverse
+from django.http import HttpResponseBadRequest
+from django.db import transaction
+
+from .models import (
+    Question,
+    Submission,
+    DoctorLink,
+    Questionnaire,
+    Patient,
+    SubmissionScaleResult,
+)
+
+from .qr import make_qr_image
+from .services import save_submission
+from .decorators import doctor_required
+from .history import build_patient_charts
+from .forms import ScanUploadForm, ScanReviewForm
+from .scan_processing.pipeline import (
+    process_questionnaire,
+    decode_uploaded_pages,
+)
+
+
+
+#загружем вопросы и варианты в правильной версии
+def get_current_lupusqol():
+    questionnaires = Questionnaire.objects.filter(title="LupusQoL")
+
+    questionnaire = questionnaires.filter(version="full-1").first()
+    if questionnaire is not None:
+        return questionnaire
+
+    return questionnaires.filter(version="prototype-1").first()
 
 #загружем вопросы и варианты
 def questionnaire_page(request):
+    questionnaire = get_current_lupusqol()
     questions = Question.objects.filter(
-        scale__questionnaire__title="LupusQoL", #через __ проходит по связям
-        scale__questionnaire__version="prototype-1",
-        scale__name="Физическое здоровье",
-    ).prefetch_related("options") #получает варианты к вопросам
+        scale__questionnaire=questionnaire,
+    ).order_by("number", "pk").prefetch_related("options")
 
-    return handle_questionnaire(request, questions)
+    return handle_questionnaire(request, questionnaire, questions)
 
 
-def handle_questionnaire(request, questions, doctor=None):
-
+def handle_questionnaire(request, questionnaire, questions, doctor=None):
     score = None
     error = None
+    patient_name = ""
+    patient_age_text = ""
+    patient_age = None
+
+    submission_token = uuid4()
 
     if request.method == "POST": #при нажатии отправить браузер отправляет ПОСТ
-        scores = [] #числа
+        raw_token = request.POST.get("submission_token")
+        submission_token = None
+
+        if raw_token:
+            try:
+                submission_token = UUID(raw_token)
+            except ValueError:
+                return HttpResponseBadRequest("Некорректный идентификатор отправки.")
+        
+        patient_name = request.POST.get("patient_name", "").strip()
+        patient_age_text = request.POST.get("patient_age", "").strip()
+
+        requires_patient_data = (
+            questionnaire is not None
+            and questionnaire.version == "full-1"
+        )
+
+        if requires_patient_data or patient_name or patient_age_text:
+            if not patient_name or len(patient_name) > 200:
+                error = "Укажите ФИО пациента."
+            else:
+                try:
+                    patient_age = int(patient_age_text)
+
+                    if patient_age < 0 or patient_age > 120:
+                        error = "Укажите корректный возраст."
+
+                except ValueError:
+                    error = "Укажите корректный возраст."
         selected_options = [] #выбранные объекты
 
-        for question in questions: #проверяем каждый ответ
+        for question in questions:
+            if error is not None:
+                break
+            #проверяем каждый ответ
             field_name = f"question_{question.pk}"
             selected_id = request.POST.get(field_name)
 
@@ -49,25 +107,18 @@ def handle_questionnaire(request, questions, doctor=None):
                 error = f"Выберите вариант ответа на вопрос № {question.number}."
                 break
 
-            scores.append(selected_option.score)
+
             selected_options.append(selected_option)
 
-        if error is None and scores: #считаем балл и сохраняем прохождение
-            score = calculate_score(scores)
-            questionnaire = questions[0].scale.questionnaire
-
-            with transaction.atomic(): #объединяет записи в одну транзакцию чтобы неполные не добавились
-                submission = Submission.objects.create(
-                    questionnaire=questionnaire,
-                    score=score,
-                    doctor=doctor,
-                )
-
-                for option in selected_options:
-                    SubmissionAnswer.objects.create(
-                        submission=submission,
-                        option=option,
-                    )
+        if error is None and selected_options:
+            save_submission(
+                questionnaire,
+                selected_options,
+                doctor=doctor,
+                submission_token=submission_token,
+                patient_name=patient_name,
+                patient_age=patient_age,
+            )
             return redirect("questionnaire_sent")
 
     return render( #возвращаем страницу браузеру
@@ -77,6 +128,9 @@ def handle_questionnaire(request, questions, doctor=None):
             "questions": questions,
             "score": score,
             "error": error,
+            "submission_token": submission_token or uuid4(),
+            "patient_name": patient_name,
+            "patient_age_text": patient_age_text
         },
     )
 
@@ -86,15 +140,9 @@ def questionnaire_sent(request):
 
 #для авторизации, проверяет вошел ли пользователь в систему и есть ли у него права на доктора
 #три сценария гость → 302, вошедший без группы → 403, врач → 200.
-@login_required(login_url="doctor_login") #декоратор который оборачивает функцию и выполняет проверку до запуска тела
+@doctor_required #декоратор который оборачивает функцию и выполняет проверку до запуска тела
 def doctor_dashboard(request):
-    if not request.user.groups.filter(name="Doctors").exists(): #проверяет группу
-        raise PermissionDenied
-
-    questionnaire = Questionnaire.objects.filter(
-        title="LupusQoL",
-        version="prototype-1",
-    ).first()
+    questionnaire = get_current_lupusqol()
 
     doctor_link = None
     patient_url = None
@@ -111,17 +159,14 @@ def doctor_dashboard(request):
             kwargs={"token": doctor_link.token},
         )
         patient_url = request.build_absolute_uri(patient_path)
-
-        image = qrcode.make(patient_url)
-        with BytesIO() as buffer:
-            image.save(buffer, format="PNG")
-            encoded_image = b64encode(buffer.getvalue()).decode("ascii")
-
-        qr_image = f"data:image/png;base64,{encoded_image}"
+        qr_image = make_qr_image(patient_url)
 
     submissions = Submission.objects.filter(
         doctor=request.user,
-    ).select_related("questionnaire").order_by("-submitted_at", "-pk")
+    ).select_related(
+        "questionnaire",
+        "patient",
+    ).order_by("-submitted_at", "-pk")
 
     return render(
         request,
@@ -140,28 +185,282 @@ def doctor_questionnaire(request, token):
     link = get_object_or_404(DoctorLink, token=token)
     questions = Question.objects.filter(
         scale__questionnaire=link.questionnaire,
-        scale__name="Физическое здоровье",
-    ).prefetch_related("options")
+    ).order_by("number", "pk").prefetch_related("options")
 
-    return handle_questionnaire(request, questions, doctor=link.doctor)
+    return handle_questionnaire(
+        request,
+        link.questionnaire,
+        questions,
+        doctor=link.doctor,
+    )
 
-#при нажатии видно информацию
-@login_required(login_url="doctor_login")
+@doctor_required
 def submission_detail(request, submission_id):
-    if not request.user.groups.filter(name="Doctors").exists():
-        raise PermissionDenied
-
     submission = get_object_or_404(
         Submission.objects.select_related("questionnaire"),
         pk=submission_id,
         doctor=request.user,
     )
+    #запросы
     answers = submission.answers.select_related("option__question").order_by(
         "option__question__number"
     )
 
+    scale_results = submission.scale_results.select_related("scale").order_by(
+        "scale_id"
+    )
+
+    patients = Patient.objects.filter(
+        doctor=request.user,
+    ).order_by("full_name")
+
     return render(
         request,
         "questions/submission_detail.html",
-        {"submission": submission, "answers": answers},
+        {
+            "submission": submission,
+            "answers": answers,
+            "scale_results": scale_results,
+            "patients": patients,
+        },
+        
+    )
+
+@doctor_required
+@require_http_methods(["POST"])
+def attach_patient(request, submission_id):
+    action = request.POST.get("action")
+
+    with transaction.atomic():
+        submission = get_object_or_404(
+            Submission.objects.select_for_update(),
+            pk=submission_id,
+            doctor=request.user,
+        )
+
+        if submission.patient is not None:
+            return redirect("submission_detail", submission_id=submission.pk)
+
+        if action == "create":
+            if not submission.patient_name:
+                return HttpResponseBadRequest("ФИО пациента не указано.")
+
+            patient = Patient.objects.create(
+                doctor=request.user,
+                full_name=submission.patient_name,
+            )
+
+        elif action == "attach":
+            patient_id = request.POST.get("patient_id", "")
+
+            if not patient_id.isdigit():
+                return HttpResponseBadRequest("Выберите пациента.")
+
+            patient = get_object_or_404(
+                Patient,
+                pk=patient_id,
+                doctor=request.user,
+            )
+
+        else:
+            return HttpResponseBadRequest("Неизвестное действие.")
+
+        submission.patient = patient
+        submission.save(update_fields=["patient"])
+
+    return redirect("submission_detail", submission_id=submission.pk)
+
+@doctor_required
+def patient_list(request):
+    patients = Patient.objects.filter(
+        doctor=request.user,
+    ).order_by("full_name")
+
+    return render(
+        request,
+        "questions/patient_list.html",
+        {"patients": patients},
+    )
+
+@doctor_required
+def patient_detail(request, patient_id):
+
+    patient = get_object_or_404(
+        Patient,
+        pk=patient_id,
+        doctor=request.user,
+    )
+
+    submissions = patient.submissions.filter(
+        doctor=request.user,
+    ).select_related("questionnaire").order_by(
+        "-submitted_at",
+        "-pk",
+    )
+
+    results = SubmissionScaleResult.objects.filter(
+        submission__patient=patient,
+        submission__doctor=request.user,
+    ).select_related(
+        "submission",
+        "scale__questionnaire",
+    ).order_by(
+        "scale__questionnaire__version",
+        "scale_id",
+        "submission__submitted_at",
+        "submission_id",
+    )
+
+    charts = build_patient_charts(results)
+
+    return render(
+        request,
+        "questions/patient_detail.html",
+        {
+            "patient": patient,
+            "submissions": submissions,
+            "charts": charts,
+        },
+    )
+
+#загрузка и распознавание бумажной анкеты
+
+@doctor_required
+def scan_upload(request):
+
+    results = None
+    error = None
+
+    if request.method == "POST":
+
+        form = ScanUploadForm(request.POST, request.FILES)
+
+        if form.is_valid():
+
+            try:
+
+                #преобразуем загруженные файлы в изображения
+                images = decode_uploaded_pages(
+                    form.cleaned_data
+                )
+
+                #распознаем всю анкету
+                results = process_questionnaire(images)
+
+            except (ValueError, cv2.error):
+                error = (
+                    "Не удалось обработать анкету. "
+                    "Проверьте качество фотографий и порядок страниц."
+                )
+
+    else:
+        form = ScanUploadForm()
+
+    if results is not None:
+
+        questionnaire = get_object_or_404(
+            Questionnaire,
+            title="LupusQoL",
+            version="full-1",
+        )
+
+        review_form = ScanReviewForm(
+            questionnaire=questionnaire,
+            results=results,
+            initial={
+                "patient_name": form.cleaned_data["patient_name"],
+                "patient_age": form.cleaned_data["patient_age"],
+            },
+        )
+
+        return render(
+            request,
+            "questions/scan_review.html",
+            {"review_form": review_form},
+        )
+
+    return render(
+        request,
+        "questions/scan_upload.html",
+        {
+            "form": form,
+            "results": results,
+            "error": error,
+        },
+    )
+
+#проверка и сохранение исправленных ответов
+@doctor_required
+@require_http_methods(["POST"])
+def scan_confirm(request):
+
+    questionnaire = get_object_or_404(
+        Questionnaire,
+        title="LupusQoL",
+        version="full-1",
+    )
+
+    review_form = ScanReviewForm(
+        questionnaire=questionnaire,
+        data=request.POST,
+    )
+
+    if review_form.is_valid():
+
+        patient_name = review_form.cleaned_data["patient_name"]
+        patient_age = review_form.cleaned_data["patient_age"]
+        submission_token = review_form.cleaned_data["submission_token"]
+
+        questions = Question.objects.filter(
+            scale__questionnaire=questionnaire,
+        ).order_by("number")
+
+        selected_options = []
+
+        #получаем проверенные врачом варианты ответов
+        for question in questions:
+
+            field_name = f"question_{question.pk}"
+
+            option = review_form.cleaned_data[field_name]
+
+            selected_options.append(option)
+
+        if len(selected_options) != 34:
+            review_form.add_error(
+                None,
+                "Анкета должна содержать 34 ответа.",
+            )
+
+        else:
+
+            #сохраняем анкету через существующий сервис
+            with transaction.atomic():
+
+                save_submission(
+                    questionnaire,
+                    selected_options,
+                    doctor=request.user,
+                    submission_token=submission_token,
+                    patient_name=patient_name,
+                    patient_age=patient_age,
+                    source=Submission.Source.PAPER,
+                )
+
+                submission = get_object_or_404(
+                    Submission,
+                    submission_token=submission_token,
+                    doctor=request.user,
+                    questionnaire=questionnaire,
+                )
+
+            return redirect(
+                "submission_detail",
+                submission_id=submission.pk,
+            )
+
+    return render(
+        request,
+        "questions/scan_review.html",
+        {"review_form": review_form},
     )

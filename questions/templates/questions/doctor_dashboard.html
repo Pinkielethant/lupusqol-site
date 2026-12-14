@@ -1,34 +1,66 @@
-<!DOCTYPE html>
-<html lang="ru">
-<head>
-    <meta charset="UTF-8">
-    <title>Кабинет врача</title>
-</head>
-<body>
+{% extends "questions/base.html" %}
+
+{% block title %}Кабинет врача{% endblock %}
+{% block header_nav %}
+    <form method="post" action="{% url 'doctor_logout' %}">
+        {% csrf_token %}
+        <button type="submit" class="header-button">Выйти</button>
+    </form>
+{% endblock %}
+{% block content %}
     <h1>Кабинет врача</h1>
+    <section class="card">
+        <h2>Пациенты</h2>
+        <a href="{% url 'patient_list' %}">Мои пациенты</a>
+    </section>
 
-{% if patient_url %}
-    <p>
-        <a href="{{ patient_url }}">Ссылка на анкету для пациента</a>
-    </p>
-    <img src="{{ qr_image }}" alt="QR-код для открытия анкеты LupusQoL">
-{% endif %}
-    <h2>Заполненные анкеты</h2>
+    {% if patient_url %}
+        <section class="card">
+            <h2>Анкета для пациента</h2>
+            <p>
+                <a href="{{ patient_url }}">Ссылка на анкету для пациента</a>
+            </p>
+            {% if qr_image %}
+                <img src="{{ qr_image }}" alt="QR-код для открытия анкеты LupusQoL">
+            {% endif %}
+                <a href="{% url 'scan_upload' %}" class="btn">
+    Загрузить бумажную анкету
+</a>
+        </section>
+    {% endif %}
 
-<ul>
-    {% for submission in submissions %}
-       
-           <li>
-    <a href="{% url 'submission_detail' submission_id=submission.pk %}">
-        {{ submission.questionnaire.title }}
-        · {{ submission.submitted_at|date:"d.m.Y H:i" }}
-        · {{ submission.score|floatformat:"-2" }} из 100
-    </a>
-</li>
-      
-    {% empty %}
-        <li>Заполненных анкет пока нет.</li>
-    {% endfor %}
-</ul>
-</body>
-</html>
+
+    <section class="card">
+        <h2>Заполненные анкеты</h2>
+
+        <ul>
+            {% for submission in submissions %}
+                                <li class="submission-item">
+                    <a href="{% url 'submission_detail' submission_id=submission.pk %}">
+                        <strong>
+                            {% if submission.patient_name %}
+                                {{ submission.patient_name }}
+                            {% else %}
+                                Пациент не указан
+                            {% endif %}
+                        </strong>
+
+                        <div>
+                            {{ submission.questionnaire.title }}
+                            · {{ submission.submitted_at|date:"d.m.Y H:i" }}
+                            {% include "questions/submission_source.html" %}
+                        </div>
+
+                        <div>
+                            {% if submission.patient_age is not None %}
+                                Возраст: {{ submission.patient_age }}
+                            {% endif %}
+                        </div>
+                    </a>
+                </li>
+            {% empty %}
+                <li>Заполненных анкет пока нет.</li>
+            {% endfor %}
+        </ul>
+    </section>
+{% endblock %}

@@ -15,13 +15,22 @@ Including another URLconf
     2. Add a URL to urlpatterns:  path('blog/', include('blog.urls'))
 """
 from django.contrib import admin
-from django.urls import path
-
-from questions.views import questionnaire_page
-from questions.views import questionnaire_page, questionnaire_sent
-
 from django.contrib.auth.views import LoginView
-from questions.views import doctor_dashboard, doctor_questionnaire,  submission_detail
+from django.urls import path
+from django.contrib.auth.views import LoginView, LogoutView
+from questions.views import scan_upload
+from questions.views import scan_confirm
+
+from questions.views import (
+    doctor_dashboard,
+    doctor_questionnaire,
+    questionnaire_page,
+    questionnaire_sent,
+    submission_detail,
+    attach_patient,
+    patient_list,
+    patient_detail
+)
 
 urlpatterns = [
     path('admin/', admin.site.urls),
@@ -38,13 +47,43 @@ urlpatterns = [
         name="doctor_login",
     ),
     path(
-    "anketa/doctor/<uuid:token>/",
-    doctor_questionnaire,
-    name="doctor_questionnaire",
-),
+        "anketa/doctor/<uuid:token>/",
+        doctor_questionnaire,
+        name="doctor_questionnaire",
+    ),
     path(
-    "doctor/submissions/<int:submission_id>/",
-    submission_detail,
-    name="submission_detail",
+        "doctor/submissions/<int:submission_id>/",
+        submission_detail,
+        name="submission_detail",
+    ),
+        path(
+        "doctor/logout/",
+        LogoutView.as_view(next_page="doctor_login"),
+        name="doctor_logout",
+    ),
+        path(
+        "doctor/submissions/<int:submission_id>/patient/",
+        attach_patient,
+        name="attach_patient",
+    ),
+        path(
+        "doctor/patients/",
+        patient_list,
+        name="patient_list",
+    ),
+        path(
+        "doctor/patients/<int:patient_id>/",
+        patient_detail,
+        name="patient_detail",
+    ),
+    path(
+    "doctor/scans/",
+    scan_upload,
+    name="scan_upload",
+),
+path(
+    "doctor/scans/confirm/",
+    scan_confirm,
+    name="scan_confirm",
 ),
 ]

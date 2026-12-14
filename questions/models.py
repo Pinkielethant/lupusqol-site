@@ -60,7 +60,9 @@ class AnswerOption(models.Model):
     )
     label = models.CharField(max_length=100)
     score = models.PositiveSmallIntegerField(
-        validators=[MaxValueValidator(4)], #проверяет верхнюю границу валидности
+        validators=[MaxValueValidator(4)],
+        null=True,
+        blank=True,
     )
 
     class Meta:
@@ -77,12 +79,50 @@ class Submission(models.Model):
         on_delete=models.PROTECT, #запрещает удалять опрос пока есть прохождения
     )
     submitted_at = models.DateTimeField(auto_now_add=True) #автоматически запишет дату и времч
-    score = models.FloatField() #хранит рассчитанный балл
+    score = models.FloatField(null=True, blank=True)
     doctor = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         on_delete=models.PROTECT,
         null=True,
         blank=True,
+    )
+    #чтобы если две вкладки только одна анкета
+    submission_token = models.UUIDField(
+        unique=True,
+        null=True,
+        blank=True,
+        editable=False,
+    )
+
+    patient_name = models.CharField(
+        max_length=200,
+        blank=True,
+        default="",
+    )
+
+    patient_age = models.PositiveSmallIntegerField(
+        null=True,
+        blank=True,
+        validators=[MaxValueValidator(120)],
+    )
+
+    patient = models.ForeignKey(
+        "Patient",
+        on_delete=models.PROTECT,
+        related_name="submissions",
+        null=True,
+        blank=True,
+    )
+
+        #вид заполнения анкеты
+    class Source(models.TextChoices):
+        ELECTRONIC = "electronic", "Электронная"
+        PAPER = "paper", "Бумажная"
+
+    source = models.CharField(
+        max_length=20,
+        choices=Source.choices,
+        default=Source.ELECTRONIC,
     )
 
 #выбор варианта
@@ -118,3 +158,37 @@ class DoctorLink(models.Model):
                 name="unique_doctor_questionnaire_link",
             ),
         ]
+#результаты разбиты по шклам
+class SubmissionScaleResult(models.Model):
+    submission = models.ForeignKey(
+        Submission,
+        on_delete=models.CASCADE,
+        related_name="scale_results",
+    )
+    scale = models.ForeignKey(
+        Scale,
+        on_delete=models.PROTECT,
+    )
+    score = models.FloatField(null=True, blank=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(
+                fields=["submission", "scale"],
+                name="unique_submission_scale_result",
+            ),
+        ]
+
+class Patient(models.Model):
+    doctor = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.PROTECT,
+        related_name="patients",
+    )
+
+    full_name = models.CharField(max_length=200)
+
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def __str__(self):
+        return self.full_name

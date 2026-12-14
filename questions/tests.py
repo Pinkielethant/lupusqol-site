@@ -8,6 +8,14 @@ from django.contrib.auth.models import Group
 
 from uuid import uuid4 #создает случайный идентификатор
 
+from unittest.mock import patch
+
+from django.db import IntegrityError
+
+from .services import save_submission
+
+from .models import Patient
+
 class ScoringTests(SimpleTestCase):
     def test_control_example(self):
         scores = [4, 3, 2, 4, 4, 3, 3, 1]
@@ -27,6 +35,15 @@ class ScoringTests(SimpleTestCase):
         result = calculate_score([])
 
         self.assertIsNone(result)
+    
+    def test_scale_with_exactly_half_numeric_answers(self):
+        self.assertEqual(calculate_score([2, None]), 50)
+
+    def test_scale_with_fewer_than_half_numeric_answers(self):
+        self.assertIsNone(calculate_score([4, 2, None, None, None]))
+
+    def test_zero_counts_as_numeric_answer(self):
+        self.assertEqual(calculate_score([0, None]), 0)
 
 
 class SubmissionTests(TestCase):
@@ -72,6 +89,9 @@ class SubmissionTests(TestCase):
         submission = Submission.objects.get()
         self.assertEqual(submission.questionnaire_id, questionnaire.pk)
         self.assertEqual(submission.score, 75)
+        scale_result = submission.scale_results.get()
+        self.assertEqual(scale_result.scale.name, "Физическое здоровье")
+        self.assertEqual(scale_result.score, 75)
         self.assertEqual(submission.answers.count(), 8)
         self.assertCountEqual(
             submission.answers.values_list("option_id", flat=True),
@@ -92,6 +112,117 @@ class SubmissionTests(TestCase):
         self.assertContains(response, "Выберите вариант ответа на вопрос № 3.")
         self.assertEqual(Submission.objects.count(), 0)
         self.assertEqual(SubmissionAnswer.objects.count(), 0)
+
+    def test_save_submission_rolls_back_after_answer_error(self):
+        questionnaire, _, option_ids = self.prepare_form_data()
+        first_option = AnswerOption.objects.get(pk=option_ids[0])
+        second_option = AnswerOption.objects.get(pk=option_ids[1])
+
+        original_create = SubmissionAnswer.objects.create
+
+        def create_answer(submission, option):
+            if option.pk == second_option.pk:
+                raise IntegrityError("Тестовый сбой записи второго ответа")
+
+            return original_create(submission=submission, option=option)
+
+        with patch("questions.services.SubmissionAnswer.objects.create",
+                   side_effect=create_answer):
+            with self.assertRaises(IntegrityError):
+                save_submission(questionnaire, [first_option, second_option])
+
+        self.assertEqual(Submission.objects.count(), 0)
+        self.assertEqual(SubmissionAnswer.objects.count(), 0)
+
+    def test_save_submission_calculates_each_scale_separately(self):
+        questionnaire, _, option_ids = self.prepare_form_data()
+
+        selected_options = list(
+            AnswerOption.objects.filter(pk__in=option_ids)
+        )
+
+        pain_scale = Scale.objects.create(
+            questionnaire=questionnaire,
+            name="Боль",
+        )
+        pain_question = Question.objects.create(
+            scale=pain_scale,
+            number=9,
+            text="Тестовый вопрос шкалы «Боль»",
+        )
+        pain_option = AnswerOption.objects.create(
+            question=pain_question,
+            label="Достаточно часто",
+            score=2,
+        )
+        selected_options.append(pain_option)
+
+        submission = save_submission(questionnaire, selected_options)
+
+        scores_by_scale = dict(
+            submission.scale_results.values_list("scale__name", "score")
+        )
+        self.assertEqual(
+            scores_by_scale,
+            {"Физическое здоровье": 75, "Боль": 50},
+        )
+    def test_repeated_submission_token_saves_one_submission(self):
+        _, form_data, _ = self.prepare_form_data()
+        form_data["submission_token"] = str(uuid4())
+
+        first_response = self.client.post("/anketa/", data=form_data)
+        second_response = self.client.post("/anketa/", data=form_data)
+
+        self.assertRedirects(first_response, "/anketa/sent/")
+        self.assertRedirects(second_response, "/anketa/sent/")
+        self.assertEqual(Submission.objects.count(), 1)
+        self.assertEqual(SubmissionAnswer.objects.count(), 8)
+
+    def test_different_submission_tokens_save_two_submissions(self):
+        _, form_data, _ = self.prepare_form_data()
+
+        first_form = form_data.copy()
+        first_form["submission_token"] = str(uuid4())
+
+        second_form = form_data.copy()
+        second_form["submission_token"] = str(uuid4())
+
+        first_response = self.client.post("/anketa/", data=first_form)
+        second_response = self.client.post("/anketa/", data=second_form)
+
+        self.assertRedirects(first_response, "/anketa/sent/")
+        self.assertRedirects(second_response, "/anketa/sent/")
+        self.assertEqual(Submission.objects.count(), 2)
+        self.assertEqual(SubmissionAnswer.objects.count(), 16)
+
+    def test_patient_data_is_saved(self):
+        questionnaire, form_data, _ = self.prepare_form_data()
+
+        form_data["patient_name"] = "Иванова Анна Петровна"
+        form_data["patient_age"] = "42"
+        form_data["submission_token"] = str(uuid4())
+
+        response = self.client.post("/anketa/", data=form_data)
+
+        self.assertRedirects(response, "/anketa/sent/")
+
+        submission = Submission.objects.get()
+
+        self.assertEqual(submission.patient_name, "Иванова Анна Петровна")
+        self.assertEqual(submission.patient_age, 42)
+        self.assertEqual(submission.score, 75)
+    
+    def test_invalid_patient_age_is_rejected(self):
+        questionnaire, form_data, _ = self.prepare_form_data()
+
+        form_data["patient_name"] = "Иванова Анна Петровна"
+        form_data["patient_age"] = "-5"
+        form_data["submission_token"] = str(uuid4())
+
+        response = self.client.post("/anketa/", data=form_data)
+
+        self.assertContains(response, "Укажите корректный возраст.")
+        self.assertEqual(Submission.objects.count(), 0)
 
 #тесты на логин
 
@@ -264,10 +395,14 @@ class DoctorLinkTests(TestCase):
         self.client.force_login(first_doctor)
         response = self.client.get("/doctor/")
 
-        self.assertEqual(response.status_code, 200)
-        self.assertQuerySetEqual(response.context["submissions"], [own_submission])
-        self.assertContains(response, "75")
+        submissions = response.context["submissions"]
 
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(submissions.count(), 1)
+        self.assertEqual(submissions[0], own_submission)
+        self.assertEqual(submissions[0].doctor, first_doctor)
+        self.assertEqual(submissions[0].score, 75)
+    
     def test_dashboard_shows_same_questionnaire_link_after_login_again(self):
         doctors = Group.objects.create(name="Doctors")
         doctor = get_user_model().objects.create_user(username="link_owner")
@@ -297,3 +432,154 @@ class DoctorLinkTests(TestCase):
 
         self.assertContains(second_response, patient_url)
         self.assertEqual(links.count(), 1)
+
+class PatientTests(TestCase):
+
+    def prepare_submission(self):
+        doctor = get_user_model().objects.create_user(
+            username="patient_doctor"
+        )
+
+        doctors, created = Group.objects.get_or_create(name="Doctors")
+        doctor.groups.add(doctors)
+
+        questionnaire = Questionnaire.objects.create(
+            title="LupusQoL",
+            version="prototype-1",
+        )
+
+        submission = Submission.objects.create(
+            questionnaire=questionnaire,
+            doctor=doctor,
+            patient_name="Иванова Анна Петровна",
+            patient_age=42,
+            score=75,
+        )
+
+        self.client.force_login(doctor)
+
+        return doctor, submission
+#Из данных прохождения создаётся карточка пациента, принадлежащая врачу.
+    def test_create_patient_from_submission(self):
+        doctor, submission = self.prepare_submission()
+
+        response = self.client.post(
+            f"/doctor/submissions/{submission.pk}/patient/",
+            data={"action": "create"},
+        )
+
+        self.assertRedirects(
+            response,
+            f"/doctor/submissions/{submission.pk}/",
+        )
+
+        submission.refresh_from_db()
+
+        self.assertEqual(Patient.objects.count(), 1)
+        self.assertEqual(submission.patient.full_name, "Иванова Анна Петровна")
+        self.assertEqual(submission.patient.doctor, doctor)
+
+    def test_doctor_sees_only_own_patients(self):
+        doctor, submission = self.prepare_submission()
+
+        Patient.objects.create(
+            doctor=doctor,
+            full_name="Свой пациент",
+        )
+
+        other_doctor = get_user_model().objects.create_user(
+            username="other_patient_doctor"
+        )
+
+        Patient.objects.create(
+            doctor=other_doctor,
+            full_name="Чужой пациент",
+        )
+
+        response = self.client.get("/doctor/patients/")
+
+        self.assertContains(response, "Свой пациент")
+        self.assertNotContains(response, "Чужой пациент")
+
+    def test_doctor_cannot_attach_submission_to_foreign_patient(self):
+        doctor, submission = self.prepare_submission()
+
+        other_doctor = get_user_model().objects.create_user(
+            username="other_patient_doctor"
+        )
+
+        patient = Patient.objects.create(
+            doctor=other_doctor,
+            full_name="Чужой пациент",
+        )
+
+        response = self.client.post(
+            f"/doctor/submissions/{submission.pk}/patient/",
+            data={
+                "action": "attach",
+                "patient_id": patient.pk,
+            },
+        )
+
+        self.assertEqual(response.status_code, 404)
+
+        submission.refresh_from_db()
+        self.assertIsNone(submission.patient)
+
+#Прохождение прикрепляется к существующей карточке пациента без создания дополнительной карточки.
+    def test_attach_submission_to_existing_patient(self):
+        doctor, submission = self.prepare_submission()
+
+        patient = Patient.objects.create(
+            doctor=doctor,
+            full_name="Иванова Анна Петровна",
+        )
+
+        response = self.client.post(
+            f"/doctor/submissions/{submission.pk}/patient/",
+            data={
+                "action": "attach",
+                "patient_id": patient.pk,
+            },
+        )
+
+        self.assertRedirects(
+            response,
+            f"/doctor/submissions/{submission.pk}/",
+        )
+
+        submission.refresh_from_db()
+
+        self.assertEqual(submission.patient, patient)
+        self.assertEqual(Patient.objects.count(), 1)
+
+    def test_patient_detail_is_available_only_to_owner(self):
+        doctor, submission = self.prepare_submission()
+
+        patient = Patient.objects.create(
+            doctor=doctor,
+            full_name="Иванова Анна Петровна",
+        )
+
+        submission.patient = patient
+        submission.save()
+
+        url = f"/doctor/patients/{patient.pk}/"
+
+        response = self.client.get(url)
+        self.assertContains(response, patient.full_name)
+
+        self.assertContains(
+            response,
+            f"/doctor/submissions/{submission.pk}/",
+        )
+
+        other_doctor = get_user_model().objects.create_user(
+            username="foreign_doctor"
+        )
+        other_doctor.groups.add(Group.objects.get(name="Doctors"))
+
+        self.client.force_login(other_doctor)
+
+        response = self.client.get(url)
+        self.assertEqual(response.status_code, 404)
