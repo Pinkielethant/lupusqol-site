@@ -33,3 +33,38 @@ def build_history_chart(results):
         previous_point = point
 
     return points, segments
+
+
+#группируем результаты по шкалам
+def build_patient_charts(results):
+
+    grouped_results = {}
+
+    for result in results:
+
+        scale_id = result.scale_id
+
+        if scale_id not in grouped_results:
+
+            grouped_results[scale_id] = []
+
+        grouped_results[scale_id].append(result)
+
+    charts = []
+
+    #строим график для каждой шкалы
+    for scale_results in grouped_results.values():
+
+        scale = scale_results[0].scale
+
+        points, segments = build_history_chart(scale_results)
+
+        charts.append({
+            "name": scale.name,
+            "version": scale.questionnaire.version,
+            "points": points,
+            "segments": segments,
+            "results": scale_results,
+        })
+
+    return charts

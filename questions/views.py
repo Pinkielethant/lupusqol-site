@@ -1,38 +1,31 @@
-
-from django.shortcuts import redirect, render, get_object_or_404
-
-from .models import Question, Submission, DoctorLink, Questionnaire
-
-from django.views.decorators.http import require_http_methods
-
-from django.urls import reverse
-from .qr import make_qr_image
-
-from .services import save_submission
-
-from .decorators import doctor_required
-
 from uuid import UUID, uuid4
 
-from django.http import HttpResponseBadRequest
-
-from .models import Patient
-from django.db import transaction
-from django.http import HttpResponseBadRequest
-
-from .history import build_history_chart
-from .models import SubmissionScaleResult
-
-from .history import build_history_chart
-
-from django.http import HttpResponse
-
 import cv2
-import numpy as np
 
+from django.shortcuts import redirect, render, get_object_or_404
+from django.views.decorators.http import require_http_methods
+from django.urls import reverse
+from django.http import HttpResponseBadRequest
+from django.db import transaction
+
+from .models import (
+    Question,
+    Submission,
+    DoctorLink,
+    Questionnaire,
+    Patient,
+    SubmissionScaleResult,
+)
+
+from .qr import make_qr_image
+from .services import save_submission
+from .decorators import doctor_required
+from .history import build_patient_charts
 from .forms import ScanUploadForm, ScanReviewForm
-from .scan_processing.pipeline import process_questionnaire
-
+from .scan_processing.pipeline import (
+    process_questionnaire,
+    decode_uploaded_pages,
+)
 
 
 
@@ -170,7 +163,10 @@ def doctor_dashboard(request):
 
     submissions = Submission.objects.filter(
         doctor=request.user,
-    ).select_related("questionnaire").order_by("-submitted_at", "-pk")
+    ).select_related(
+        "questionnaire",
+        "patient",
+    ).order_by("-submitted_at", "-pk")
 
     return render(
         request,
@@ -288,6 +284,7 @@ def patient_list(request):
 
 @doctor_required
 def patient_detail(request, patient_id):
+
     patient = get_object_or_404(
         Patient,
         pk=patient_id,
@@ -296,42 +293,25 @@ def patient_detail(request, patient_id):
 
     submissions = patient.submissions.filter(
         doctor=request.user,
-    ).select_related("questionnaire").order_by("-submitted_at", "-pk")
+    ).select_related("questionnaire").order_by(
+        "-submitted_at",
+        "-pk",
+    )
+
     results = SubmissionScaleResult.objects.filter(
         submission__patient=patient,
         submission__doctor=request.user,
-    )
-
-    available_scales = results.values(
-        "scale_id",
-        "scale__name",
-        "scale__questionnaire__version",
+    ).select_related(
+        "submission",
+        "scale__questionnaire",
     ).order_by(
         "scale__questionnaire__version",
         "scale_id",
-    ).distinct()
+        "submission__submitted_at",
+        "submission_id",
+    )
 
-    charts = []
-
-    for scale in available_scales:
-        chart_results = list(
-            results.filter(
-                scale_id=scale["scale_id"],
-            ).select_related("submission").order_by(
-                "submission__submitted_at",
-                "submission_id",
-            )
-        )
-
-        points, segments = build_history_chart(chart_results)
-
-        charts.append({
-            "name": scale["scale__name"],
-            "version": scale["scale__questionnaire__version"],
-            "points": points,
-            "segments": segments,
-            "results": chart_results,
-        })
+    charts = build_patient_charts(results)
 
     return render(
         request,
@@ -344,6 +324,7 @@ def patient_detail(request, patient_id):
     )
 
 #загрузка и распознавание бумажной анкеты
+
 @doctor_required
 def scan_upload(request):
 
@@ -356,35 +337,12 @@ def scan_upload(request):
 
         if form.is_valid():
 
-            images = {}
-
             try:
 
                 #преобразуем загруженные файлы в изображения
-                for page_number in range(1, 5):
-
-                    uploaded_file = form.cleaned_data[
-                        f"page{page_number}"
-                    ]
-
-                    uploaded_file.seek(0)
-
-                    data = np.frombuffer(
-                        uploaded_file.read(),
-                        dtype=np.uint8,
-                    )
-
-                    image = cv2.imdecode(
-                        data,
-                        cv2.IMREAD_COLOR,
-                    )
-
-                    if image is None:
-                        raise ValueError(
-                            f"Не удалось прочитать страницу {page_number}."
-                        )
-
-                    images[page_number] = image
+                images = decode_uploaded_pages(
+                    form.cleaned_data
+                )
 
                 #распознаем всю анкету
                 results = process_questionnaire(images)
