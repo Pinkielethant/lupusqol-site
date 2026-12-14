@@ -4,3 +4,4 @@ __pycache__/
 .env
 db.sqlite3
 scan_samples/
+questions/fixtures/lupusqol.json
