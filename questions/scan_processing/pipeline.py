@@ -4,6 +4,9 @@ from .recognition import recognize_answers
 from .layout import PAGE_LAYOUTS
 from concurrent.futures import ProcessPoolExecutor
 
+import cv2
+import numpy as np
+
 
 #полная обработка одной страницы
 def process_page(image, page_number):
@@ -79,3 +82,33 @@ def process_questionnaire_parallel(images):
             all_results.update(results)
 
     return all_results
+
+#преобразуем загруженные файлы в изображения
+def decode_uploaded_pages(cleaned_data):
+
+    images = {}
+
+    for page_number in range(1, 5):
+
+        uploaded_file = cleaned_data[f"page{page_number}"]
+
+        uploaded_file.seek(0)
+
+        data = np.frombuffer(
+            uploaded_file.read(),
+            dtype=np.uint8,
+        )
+
+        image = cv2.imdecode(
+            data,
+            cv2.IMREAD_COLOR,
+        )
+
+        if image is None:
+            raise ValueError(
+                f"Не удалось прочитать страницу {page_number}."
+            )
+
+        images[page_number] = image
+
+    return images
