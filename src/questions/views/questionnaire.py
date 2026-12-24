@@ -24,19 +24,22 @@ def get_current_lupusqol():
 def questionnaire_page(request):
     """Открыть общедоступную анкету без назначения врача."""
     questionnaire = get_current_lupusqol()
-    questions = (
-        Question.objects.filter(
-            scale__questionnaire=questionnaire,
-        )
-        .order_by("number", "pk")
+    return handle_questionnaire(request, questionnaire)
+
+
+def get_questionnaire_questions(questionnaire):
+    """Загрузить вопросы по порядку, включая шкалы для расчёта и варианты для формы."""
+    return (
+        Question.objects.filter(scale__questionnaire=questionnaire)
+        .select_related("scale")
         .prefetch_related("options")
+        .order_by("number", "pk")
     )
-    return handle_questionnaire(request, questionnaire, questions)
 
 
-def handle_questionnaire(request, questionnaire, questions, doctor=None):
+def handle_questionnaire(request, questionnaire, doctor=None):
     """Обработать общую форму для прямого входа и персональной ссылки."""
-    score = None
+    questions = get_questionnaire_questions(questionnaire)
     error = None
     patient_name = ""
     patient_age_text = ""
@@ -99,7 +102,6 @@ def handle_questionnaire(request, questionnaire, questions, doctor=None):
         "questions/questionnaire.html",
         {
             "questions": questions,
-            "score": score,
             "error": error,
             "submission_token": submission_token or uuid4(),
             "patient_name": patient_name,
@@ -117,17 +119,7 @@ def questionnaire_sent(request):
 @require_http_methods(["GET", "POST"])
 def doctor_questionnaire(request, token):
     """Определить врача и версию анкеты по токену ссылки."""
-    link = get_object_or_404(DoctorLink, token=token)
-    questions = (
-        Question.objects.filter(
-            scale__questionnaire=link.questionnaire,
-        )
-        .order_by("number", "pk")
-        .prefetch_related("options")
+    link = get_object_or_404(
+        DoctorLink.objects.select_related("questionnaire", "doctor"), token=token
     )
-    return handle_questionnaire(
-        request,
-        link.questionnaire,
-        questions,
-        doctor=link.doctor,
-    )
+    return handle_questionnaire(request, link.questionnaire, doctor=link.doctor)

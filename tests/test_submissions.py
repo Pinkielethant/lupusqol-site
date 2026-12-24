@@ -15,6 +15,7 @@ from questions.models import (
     SubmissionAnswer,
 )
 from questions.services import save_submission
+from questions.views.questionnaire import get_questionnaire_questions
 
 pytestmark = pytest.mark.django_db
 
@@ -198,3 +199,23 @@ def test_invalid_patient_age_is_rejected(client, questionnaire_data):
 
     assertContains(response, "Укажите корректный возраст.")
     assert Submission.objects.count() == 0
+
+
+@pytest.mark.parametrize("count", [1, 8])
+def test_questions_with_options_and_scales_use_two_queries(
+    questionnaire_data, django_assert_num_queries, count
+):
+    questionnaire, _, expected_ids = questionnaire_data
+    questions = get_questionnaire_questions(questionnaire)[:count]
+
+    with django_assert_num_queries(2):
+        rows = [
+            (question.number, option.question.scale.name, option.pk)
+            for question in questions
+            for option in question.options.all()
+        ]
+
+    assert rows == [
+        (number, "Физическое здоровье", pk)
+        for number, pk in enumerate(expected_ids[:count], start=1)
+    ]
