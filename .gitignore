@@ -4,4 +4,11 @@ __pycache__/
 .env
 db.sqlite3
 scan_samples/
+src/questions/fixtures/lupusqol.json
+.pytest_cache/
+.ruff_cache/
+dist/
+build/
+*.egg-info/
+.coverage
 questions/fixtures/lupusqol.json
