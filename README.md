@@ -1,4 +1,4 @@
-﻿# LupusQoL — система сбора и обработки медицинских опросников
+# LupusQoL — система сбора и обработки медицинских опросников
 
 ## Описание проекта
 
@@ -34,7 +34,7 @@
 
 | Технология | Назначение |
 |---|---|
-| Python 3.11 | Основной язык программирования |
+| Python 3.11–3.14 | Основной язык программирования |
 | Django 5.2 | Серверная часть приложения |
 | PostgreSQL | Хранение данных |
 | Django ORM | Взаимодействие с базой данных |
@@ -45,7 +45,7 @@
 | NumPy | Работа с массивами изображений |
 | qrcode | Генерация QR-кодов |
 | Git и GitHub | Управление версиями |
-| Django TestCase | Автоматическое тестирование |
+| pytest и pytest-django | Автоматическое тестирование |
 
 ## Архитектура приложения
 
@@ -62,22 +62,23 @@
 
 ## Структура проекта
 
-- config/ — конфигурация Django и маршрутизация.
-- questions/models.py — модели базы данных.
-- questions/views.py — обработчики запросов.
-- questions/services.py — сервис сохранения прохождений.
-- questions/scoring.py — алгоритмы расчёта баллов.
-- questions/forms.py — формы и валидация данных.
-- questions/decorators.py — проверка прав доступа.
-- questions/history.py — подготовка графиков динамики.
-- questions/qr.py — создание QR-кодов.
-- questions/scan_processing/ — модуль компьютерного зрения.
-- questions/templates/ — HTML-шаблоны.
-- questions/static/ — статические файлы.
-- questions/migrations/ — миграции базы данных.
-- questions/management/commands/ — вспомогательные команды.
-- questions/tests.py — автоматические тесты.
-- requirements.txt — зависимости проекта.
+- src/config/ — конфигурация Django и маршрутизация.
+- src/questions/models.py — модели базы данных.
+- src/questions/views/ — обработчики запросов.
+- src/questions/services.py — сервис сохранения прохождений.
+- src/questions/scoring.py — алгоритмы расчёта баллов.
+- src/questions/forms.py — формы и валидация данных.
+- src/questions/decorators.py — проверка прав доступа.
+- src/questions/history.py — подготовка графиков динамики.
+- src/questions/qr.py — создание QR-кодов.
+- src/questions/scan_processing/ — модуль компьютерного зрения.
+- src/questions/templates/ — HTML-шаблоны.
+- src/questions/static/ — статические файлы.
+- src/questions/migrations/ — миграции базы данных.
+- src/questions/management/commands/ — вспомогательные команды.
+- tests/ — автоматические тесты.
+- pyproject.toml и uv.lock — зависимости проекта.
+- src/lupusqol/ — команда lupusqol и запуск модуля.
 - manage.py — управление Django-приложением.
 
 ## Обработка бумажных анкет
@@ -104,7 +105,7 @@
 
 Для обработки бумажных анкет реализованы два варианта алгоритма:
 
-- последовательная обработка;
+- последовательная обработка.
 - параллельная обработка с использованием ProcessPoolExecutor.
 
 Каждая страница может обрабатываться независимо. После завершения вычислений результаты объединяются в общий набор ответов.
@@ -123,13 +124,11 @@
 
 - DRY — повторное использование общей логики.
 - SRP — разделение ответственности компонентов.
-- OCP — расширение набора шаблонов страниц без изменения основного алгоритма распознавания.
 - Service Layer — выделение бизнес-логики.
 - Decorator — проверка прав доступа.
 - Pipeline — конвейер обработки изображений.
 - Fork–Join — разделение и объединение параллельных вычислений.
 - Worker Pool — использование пула рабочих процессов.
-- Dependency Inversion на отдельных уровнях взаимодействия с абстракциями.
 - Транзакционная обработка данных.
 - Модульное и интеграционное тестирование.
 
@@ -152,60 +151,66 @@
 - Распознанные ответы требуют подтверждения врачом.
 - Для экспериментальной проверки используются вымышленные данные пациентов.
 
-Клонирование репозитория
-git clone https://github.com/Pinkielethant/lupusqol-site.git
-cd lupusqol-site
+## Запуск в Windows
 
+Установите uv и PostgreSQL. Команды выполняются в PowerShell из каталога с `pyproject.toml`. При первом запуске uv создаст виртуальное окружение и установит проект.
 
-Создание виртуального окружения
-python -m venv .venv
-.\.venv\Scripts\Activate.ps1
+```powershell
+winget install --id astral-sh.uv -e
+```
 
+Откройте новое окно PowerShell, перейдите в каталог проекта и выполните команды.
 
-Установка зависимостей
-python -m pip install -r requirements.txt
+```powershell
+uv sync --locked
+uv run pytest -q
+```
 
+Для запуска сайта потребуется существующая база PostgreSQL и пользователь с правами на её таблицы. Сохраните имеющийся файл `.env`. Если его нет, скопируйте `.env.example` в `.env` и заполните параметры подключения. Для постоянных сессий добавьте в `.env` строку `SECRET_KEY=...` со своим случайным значением. Сгенерировать его можно командой `uv run python -c "import secrets; print(secrets.token_urlsafe(50))"`. Без этого ключ меняется при каждом запуске. Режим DEBUG предназначен для локальной разработки.
 
-Настройка PostgreSQL
-Необходимо создать базу данных PostgreSQL с названием lupusqol и настроить подключение в файле .env.
+```powershell
+uv run lupusqol check
+uv run lupusqol migrate
+uv run lupusqol runserver
+```
 
-Пример структуры:
-DB_NAME=lupusqol
-DB_USER=lupusqol_user
-DB_PASSWORD=your_password
-DB_HOST=localhost
-DB_PORT=5432
+Кабинет врача доступен по адресу http://127.0.0.1:8000/doctor/ . Форму без привязки к врачу можно открыть по адресу http://127.0.0.1:8000/anketa/ . Команды также работают через `uv run python -m lupusqol` и `uv run python manage.py`.
 
+### Данные для первого запуска
 
-Названия переменных необходимо сверить с твоим актуальным config/settings.py. Настоящие пароли в README указывать не нужно.
-Применение миграций
-python manage.py migrate
+При подключении к прежней базе повторная загрузка анкеты не нужна. Файл с данными `lupusqol.json` в архив не входит. В пустую базу загрузите свою локальную копию со справочниками. Для файла, сохранённого командой dumpdata в старом каталоге проекта, укажите фактический путь.
 
+```powershell
+uv run lupusqol loaddata C:\Users\Veronica\lupusqol-site\questions\fixtures\lupusqol.json
+```
 
-Загрузка вопросов анкеты
-При наличии подготовленного и разрешённого к использованию файла данных:
-python manage.py loaddata questions/fixtures/lupusqol.json
+Если в базе уже есть `prototype-1` с вопросами 1–8 и ещё нет полной версии, выполните `uv run lupusqol load_full_lupusqol`. Команда берёт первые восемь вопросов из базы, остальные из `src/questions/data/`. Для пустой базы без исходной анкеты этот способ не подходит.
 
+Для создания первой учётной записи администратора выполните `uv run lupusqol createsuperuser`. В /admin/ создайте группу `Doctors`, пользователя врача и добавьте его в группу. Для входа в кабинет нужна эта группа.
 
-Создание учётной записи
-python manage.py createsuperuser
+### Обработка сканов
 
+```powershell
+uv run lupusqol benchmark_scans scan_samples/page1.jpg scan_samples/page2.jpg scan_samples/page3.jpg scan_samples/page4.jpg
+```
 
-Для доступа к кабинету врача пользователя необходимо добавить в группу Doctors.
-Запуск приложения
-python manage.py runserver
+Передавайте страницы по порядку. Команда сравнивает два алгоритма и время работы. Совпадение результатов само по себе не подтверждает точность распознавания. Не добавляйте в Git данные пациентов.
 
+## Проверки и сборка
 
-Основные страницы:
-Страница	         Адрес
-Электронная анкета	http://127.0.0.1:8000/anketa/
-Вход для врача	http://127.0.0.1:8000/doctor/login/
-Кабинет врача	http://127.0.0.1:8000/doctor/
-Карточки пациентов	http://127.0.0.1:8000/doctor/patients/
-Обработка сканов	http://127.0.0.1:8000/doctor/scans/
+```powershell
+uv run ruff check .
+uv run ruff format --check .
+uv run djlint src/questions/templates --lint
+uv run djlint src/questions/templates --check
+uv run pytest
+uv build
+```
 
-Запуск автоматических тестов
-python manage.py test questions -v 2
+По умолчанию pytest создаёт временную SQLite в памяти. Для проверки локальной PostgreSQL выполните `uv run pytest --ds=config.settings` с заполненным `.env`. Роль должна иметь право создавать тестовую базу. Для проверки одной области можно запустить `uv run pytest tests/test_scans.py -v`.
+
+Сборка создаёт wheel и исходный архив в `dist/`. Правила оформления и описание модулей приведены в [руководстве разработчика](docs/development.md).
 
 ## Автор
+
 Никишина Вероника
